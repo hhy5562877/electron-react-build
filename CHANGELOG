@@ -1,0 +1,1 @@
+- [2026-12-23 07:08] FEAT: 初始化 ERB 工作区，统一安装器和设计器的工程协议与开发命令 (Files: package.json, pnpm-workspace.yaml, tsconfig.json, doc/API.md, CHANGELOG)

@@ -1,0 +1,40 @@
+{
+  "name": "electron-react-builder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ERB 安装包设计工作台",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build && node scripts/desktop.mjs",
+    "studio": "electron .",
+    "start": "pnpm build && pnpm studio",
+    "erb": "tsx packages/cli/index.ts",
+    "test": "tsx --test packages/*/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "pnpm typecheck && pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "@xyflow/react": "^12.8.4",
+    "lucide-react": "^0.577.0",
+    "react-moveable": "^0.56.0",
+    "zod": "^4.1.12",
+    "lottie-web": "^5.13.0"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.27.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^18.3.1",
+    "@types/react-dom": "^18.3.1",
+    "typescript": "^5.9.2",
+    "vite": "^7.3.0",
+    "tsx": "^4.21.0",
+    "playwright": "^1.59.0",
+    "prettier": "^3.7.4"
+  }
+}
