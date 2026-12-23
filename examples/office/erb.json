@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "template": "modern",
+  "templateVersion": "1.0.0",
+  "app": {
+    "name": "云简办公",
+    "appId": "com.example.erb.office",
+    "versionSource": "package.json"
+  },
+  "brand": {
+    "primaryColor": "#3155C7"
+  },
+  "features": {
+    "license": "./license.txt"
+  },
+  "variables": {
+    "tagline": "从一份会议纪要开始协作"
+  }
+}

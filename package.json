@@ -9,6 +9,9 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build && node scripts/desktop.mjs",
     "studio": "electron .",
+    "package:studio": "pnpm build && node scripts/package-studio.mjs",
+    "test:ui": "node scripts/editor-smoke.mjs && node --import tsx scripts/renderer-smoke.mjs && node apps/desktop/smoke.mjs",
+    "test:native": "node native/smoke.mjs && node native/lifecycle.mjs",
     "start": "pnpm build && pnpm studio",
     "erb": "tsx packages/cli/index.ts",
     "test": "tsx --test packages/*/*.test.ts",
@@ -27,7 +30,7 @@
   "devDependencies": {
     "electron": "45.6.1",
     "electron-builder": "^26.0.12",
-    "esbuild": "^0.27.0",
+    "esbuild": "0.28.2",
     "@types/node": "^24.0.0",
     "@types/react": "^18.3.1",
     "@types/react-dom": "^18.3.1",

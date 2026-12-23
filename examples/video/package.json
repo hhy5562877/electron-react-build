@@ -1,0 +1,19 @@
+{
+  "name": "erb-video-demo",
+  "version": "1.0.0",
+  "description": "光帧视频 · ERB 独立应用示例",
+  "main": "main.cjs",
+  "author": "HHY",
+  "private": true,
+  "devDependencies": {
+    "electron": "45.6.1"
+  },
+  "build": {
+    "npmRebuild": false,
+    "files": [
+      "main.cjs",
+      "index.html",
+      "!**/node_modules/**/*"
+    ]
+  }
+}

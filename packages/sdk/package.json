@@ -1,0 +1,15 @@
+{
+  "name": "@erb/sdk",
+  "version": "1.0.0",
+  "main": "./sdk.cjs",
+  "types": "./sdk.d.cts",
+  "files": [
+    "sdk.cjs",
+    "preload.cjs",
+    "runtime.cjs",
+    "sdk.d.cts"
+  ],
+  "peerDependencies": {
+    "electron": ">=35"
+  }
+}

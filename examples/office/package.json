@@ -1,0 +1,29 @@
+{
+  "name": "erb-office-demo",
+  "version": "1.0.0",
+  "description": "云简办公 · ERB 独立应用示例",
+  "main": "main.cjs",
+  "author": "HHY",
+  "private": true,
+  "erb": {
+    "components": [
+      {
+        "id": "samples",
+        "label": "办公示例数据",
+        "file": "optional/samples.json",
+        "selected": true
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  },
+  "build": {
+    "npmRebuild": false,
+    "files": [
+      "main.cjs",
+      "index.html",
+      "!**/node_modules/**/*"
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+name: ERB example installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: win
+          - runner: ubuntu-24.04
+            target: linux
+          - runner: macos-15
+            target: mac
+          - runner: macos-15-intel
+            target: mac
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.4.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - name: Build example
+        run: pnpm erb build --project examples/video/erb.json --${{ matrix.target }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: video-demo-${{ matrix.runner }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            examples/video/release/*/*.exe
+            examples/video/release/*/*.blockmap
+            examples/video/release/*/*.dmg
+            examples/video/release/*/*.zip
+            examples/video/release/*/*.AppImage
+            examples/video/release/*/*.yml
