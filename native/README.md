@@ -15,7 +15,7 @@ node native/pack.mjs --html ui.html --installer app-nsis.exe --out app-Setup.exe
 - 仅接收可信构建产物。HTML 为 UTF-8 单文件，资源内联，最大 32 MiB。内包上限 1 GiB，使用当前用户安装，建议关闭安装完成后自动启动。
 - `--app-id` 必须与内包一致。已配置 `nsis.guid` 时通过 `--guid` 传入同一个 UUID。已安装位置从 HKCU 的 InstallLocation 读取。
 - `--exe` 是实际主程序文件名。默认路径为 `%LOCALAPPDATA%\Programs\<去掉扩展名的程序名>`，可通过 `--product-dir` 指定文件夹名，`--icon` 接受 ICO。尺寸默认为 720 × 460，单边允许 240 至 2400。
-- 缺少 WebView2、初始化失败或 20 秒内未完成页面握手时，进入 NSIS 原生向导。可用 `--native` 强制进入向导。WebView2 运行时和 Electron 都无需在安装过程中下载。WebView2 配置目录保存在 `%LOCALAPPDATA%\InstallerWebView\<GUID>`。
+- 缺少 WebView2、初始化或首次导航失败、20 秒内未完成页面握手时，进入 NSIS 原生向导。可用 `--native` 强制进入向导。WebView2 运行时和 Electron 都无需在安装过程中下载。WebView2 配置目录保存在 `%LOCALAPPDATA%\InstallerWebView\<GUID>`。
 - 静默转发仅支持 `/S`、`--updated`、`--force-run`、`--no-desktop-shortcut`、`--keep-shortcuts`、`--components=组件列表`、`/currentuser` 及末尾的 `/D=绝对路径`。宿主拒绝未知参数、盘符根目录、网络路径、重解析点和与当前产品无关的非空目标。升级时保留原有安装路径。
 
 ## 可选数据组件
@@ -38,6 +38,8 @@ Windows 构建器生成 NSIS include 和供宿主读取的清单。选中数据�
 
 ## 页面通信
 
+宿主收到首个 `ready` 后显示窗口，按实际客户区设置 WebView2 的尺寸并显式显示页面。最小化时隐藏 WebView2 并保留有效尺寸，恢复时重新同步。窗口或控件首次显示失败时进入原生向导。
+
 宿主仅提供内存中的 `https://installer.invalid/index.html`，拦截导航、新窗口和外部资源。页面先监听 `window.chrome.webview` 的 `message` 事件，再调用 `window.chrome.webview.postMessage("ready")`。消息为固定字符串，不接受页面提供的路径或程序参数。
 
 | 指令 | 行为 |
@@ -56,4 +58,4 @@ Windows 构建器生成 NSIS include 和供宿主读取的清单。选中数据�
 ## 验证
 
 - `node native/smoke.mjs` 编译空操作测试程序，验证 WebView2 实际启动和消息、参数转发、路径拒绝、原生通道与错误码。需要 WebView2 Runtime。
-- `node native/lifecycle.mjs` 会实际安装和卸载测试应用。脚本复制视频示例，使用独立随机 appId、程序名和专用空目录，验证外壳静默安装、内包原位升级 1.0.0 到 1.0.1、卸载后的注册项和文件清理。若归属检查失败则中止并保留现场。此测试不连接线上更新服务。
+- `node native/lifecycle.mjs` 需要可交互的 Windows 桌面和 WebView2 Runtime。脚本使用独立随机 appId、程序名和专用空目录，先无参数打开实包，核对可见子窗口与 modern 欢迎页的背景、按钮像素，最小化再恢复后复查。随后验证外壳静默安装、内包原位升级 1.0.0 到 1.0.1、卸载后的注册项和文件清理。若归属检查失败则中止并保留现场。此测试不连接线上更新服务。

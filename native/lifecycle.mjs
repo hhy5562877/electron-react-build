@@ -1,12 +1,13 @@
 // @ts-check
 import { strict as assert } from 'node:assert'
 import { randomBytes } from 'node:crypto'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
   readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { cache, electronGuid, root } from './build.mjs'
+import { cache, electronGuid, root, toolchain } from './build.mjs'
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('本测试只支持 Windows x64。')
 const name = 'erb-test-' + randomBytes(8).toString('hex')
@@ -67,6 +68,29 @@ function execute(exe, args) {
   execFileSync(exe, args, { cwd: work, windowsHide: true, timeout: 120000 })
 }
 
+/** @param {string} exe */
+async function checkWelcome(exe) {
+  const tc = toolchain(work, false)
+  execFileSync(tc.cl, [...tc.flags, join(root, 'window-test.cpp'), '/Fe:window-test.exe',
+    ...tc.link, 'gdi32.lib'], { cwd: work, windowsHide: true, timeout: 30000 })
+  const child = spawn(exe, [], { cwd: work, stdio: 'ignore',
+    env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(work, 'profile') } })
+  const closed = once(child, 'close')
+  try {
+    assert.ok(child.pid)
+    const probe = spawnSync(join(work, 'window-test.exe'), [String(child.pid)],
+      { cwd: work, windowsHide: true, timeout: 32000 })
+    assert.ifError(probe.error)
+    assert.equal(probe.status, 0, '安装器窗口检查失败，阶段 ' + probe.status)
+    const [code] = await once(child, 'exit', { signal: AbortSignal.timeout(5000) })
+    assert.equal(code, 0)
+    console.info('真实安装器欢迎页显示与最小化恢复通过')
+  } finally {
+    if (child.exitCode === null) child.kill()
+    await closed
+  }
+}
+
 function checkOwner() {
   assert.equal(realpathSync(target), target)
   assert.equal(realpathSync(program), program)
@@ -102,6 +126,7 @@ try {
   const second = build('1.0.1')
   assert.equal(registered(key, 'InstallLocation'), '')
   assert.equal(registered(uninstallKey, 'DisplayVersion'), '')
+  await checkWelcome(first.outer)
   mkdirSync(target, { recursive: true })
   assert.equal(realpathSync(target), target)
   assert.deepEqual(readdirSync(target), [])

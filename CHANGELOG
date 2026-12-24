@@ -1,3 +1,4 @@
+- [2026-12-23 22:54] FIX: 显式显示 Windows 安装器的 WebView2 页面，处理首次导航失败，新增无参数启动与最小化恢复后的实包画面检查 (Files: native/host.cpp, native/lifecycle.mjs, native/window-test.cpp, native/README.md, doc/API.md, CHANGELOG)
 - [2026-12-23 07:47] FEAT: 交付可视化设计器、共享工程、五套模板、流程与扩展、跨平台构建、离线宿主、首次引导和测试 (Files: apps/, packages/, native/, scripts/, examples/, .github/workflows/, index.html, vite.config.ts, README.md, doc/, CHANGELOG)
 - [2026-12-23 07:41] FIX: 更新并锁定构建依赖，复查依赖审计与安装升级测试 (Files: package.json, pnpm-workspace.yaml, pnpm-lock.yaml, .prettierrc.json)
 - [2026-12-23 07:08] FEAT: 初始化 ERB 工作区，统一安装器和设计器的工程协议与开发命令 (Files: package.json, pnpm-workspace.yaml, tsconfig.json, doc/API.md, CHANGELOG)

@@ -51,9 +51,21 @@ struct Host {
 
     void failView() const { PostMessageW(hwnd, fallback, 0, 0); }
     bool running() const { return worker.joinable(); }
-    void fit() const {
+    bool fit() const {
         RECT rect{};
-        if (controller && GetClientRect(hwnd, &rect)) controller->put_Bounds(rect);
+        return GetClientRect(hwnd, &rect) && !IsRectEmpty(&rect) &&
+            SUCCEEDED(controller->put_Bounds(rect));
+    }
+
+    bool showView() const {
+        return fit() && SUCCEEDED(controller->put_IsVisible(TRUE));
+    }
+
+    bool showPage() const {
+        ShowWindow(hwnd, SW_SHOWNORMAL);
+        // The launcher's STARTUPINFO can override the first ShowWindow call.
+        if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        return IsWindowVisible(hwnd) && !IsIconic(hwnd) && showView();
     }
 
     void state(wstring_view next, wstring_view error = {}, DWORD code = 0) {
@@ -106,9 +118,9 @@ struct Host {
     void command(wstring_view name) {
         if (name == L"ready") {
             if (!ready) {
+                if (!showPage()) { failView(); return; }
                 ready = true;
                 KillTimer(hwnd, deadline);
-                ShowWindow(hwnd, SW_SHOWNORMAL);
             }
             state(phase);
         } else if (name == L"minimize") ShowWindow(hwnd, SW_MINIMIZE);
@@ -180,13 +192,19 @@ struct Host {
             FAILED(settings->put_AreDevToolsEnabled(FALSE)) || FAILED(settings->put_AreHostObjectsAllowed(FALSE)) ||
             FAILED(settings->put_AreDefaultContextMenusEnabled(FALSE)) ||
             FAILED(settings->put_IsZoomControlEnabled(FALSE))) return false;
-        fit();
+        if (!fit()) return false;
         EventRegistrationToken token{};
         return SUCCEEDED(view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
             [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) {
                 PWSTR uri = nullptr;
                 return args->put_Cancel(FAILED(args->get_Uri(&uri)) || !trusted(uri));
             }).Get(), &token)) &&
+            SUCCEEDED(view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
+                [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) {
+                    BOOL success = FALSE;
+                    if (!ready && (FAILED(args->get_IsSuccess(&success)) || !success)) failView();
+                    return S_OK;
+                }).Get(), &token)) &&
             SUCCEEDED(view->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
                 [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) {
                     return args->put_Handled(TRUE);
@@ -233,7 +251,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     auto host = reinterpret_cast<Host*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (!host) return DefWindowProcW(hwnd, message, w, l);
     switch (message) {
-        case WM_SIZE: host->fit(); return 0;
+        case WM_SIZE:
+            if (host->ready) {
+                if (w == SIZE_MINIMIZED) host->controller->put_IsVisible(FALSE);
+                else host->showView();
+            }
+            return 0;
         case WM_DPICHANGED: {
             const auto rect = reinterpret_cast<RECT*>(l);
             SetWindowPos(hwnd, nullptr, rect->left, rect->top, rect->right - rect->left,
