@@ -1,0 +1,168 @@
+.erb-layer,
+.erb-layer * {
+  box-sizing: border-box;
+}
+.erb-modules {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  flex-wrap: wrap;
+  overflow: auto;
+}
+.erb-layer {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  line-height: 1.35;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  accent-color: var(--brand);
+  user-select: none;
+}
+.erb-layer .erb-logo {
+  width: 100%;
+  height: 100%;
+  border-radius: 26%;
+  background: linear-gradient(155deg, #ffffff55, transparent 60%), var(--brand);
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.erb-logo span {
+  position: absolute;
+  width: 18%;
+  height: 18%;
+  top: 49%;
+  background: var(--brand);
+  transform: rotate(45deg);
+  border-radius: 3px;
+}
+.erb-layer img,
+.erb-layer video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.erb-layer progress {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.erb-layer progress::-webkit-progress-bar {
+  background: #edf3fb;
+}
+.erb-layer progress::-webkit-progress-value {
+  background: var(--brand);
+}
+.erb-layer button,
+.erb-layer label {
+  background: none;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  gap: 4px;
+}
+.erb-layer input {
+  margin: 0;
+  accent-color: var(--brand);
+}
+.erb-layer input[role='switch'] {
+  appearance: none;
+  width: 30px;
+  height: 16px;
+  background: #b9c5d6;
+  border-radius: 9px;
+  padding: 2px;
+}
+.erb-layer input[role='switch']:checked {
+  background: var(--brand);
+}
+.erb-layer input[role='switch']:checked:before {
+  margin-left: 14px;
+}
+.erb-layer input[role='switch']:before {
+  display: block;
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: white;
+}
+.erb-layer .erb-drag,
+.erb-layer .erb-button {
+  width: 100%;
+  height: 100%;
+  justify-content: inherit;
+  transition: background 0.16s;
+}
+.erb-layer .erb-button:hover {
+  background: var(--hover, #ffffff24);
+}
+.erb-layer .erb-button:active {
+  background: var(--press, #11182722);
+}
+.erb-layer button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.erb-layer .erb-agree {
+  color: var(--brand);
+}
+.erb-path {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  border: 1px solid #dce2ed;
+  border-radius: 6px;
+}
+.erb-path span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.erb-terms {
+  white-space: pre-wrap;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background: #f4f6f9;
+  padding: 16px;
+  user-select: text;
+}
+@keyframes erb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes erb-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes erb-zoom {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .erb-layer {
+    animation: none !important;
+  }
+}

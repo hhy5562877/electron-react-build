@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "template": "modern",
+  "templateVersion": "1.0.0",
+  "app": {
+    "name": "光帧视频",
+    "appId": "com.example.erb.video",
+    "version": "1.0.0"
+  },
+  "brand": {
+    "primaryColor": "#007D79"
+  }
+}

@@ -1,0 +1,16 @@
+node_modules/
+.cache/
+dist/
+release/
+out/
+coverage/
+*.log
+*.tsbuildinfo
+.env*
+*.pfx
+*.p12
+*.key
+*.pem
+test-results/
+.erb-build/
+.erb-cache/
