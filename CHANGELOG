@@ -1,3 +1,4 @@
+- [2026-12-25 00:19] FEAT: 将 ERB 打包为独立命令行工具和 Node API，加入配置发现、多格式构建、桌面构建、产物清单与独立项目验证 (Files: packages/cli/, packages/builder/, packages/renderer/, apps/desktop/, native/, scripts/, .github/workflows/installers.yml, package.json, pnpm-lock.yaml, README.md, doc/, .gitignore, CHANGELOG)
 - [2026-12-23 23:17] DOCS: 合并远端 MIT 许可证并迁移 Git 历史，补全源码启动、工程复用、跨平台打包说明与实测截图 (Files: LICENSE, README.md, doc/images/, CHANGELOG)
 - [2026-12-23 22:54] FIX: 显式显示 Windows 安装器的 WebView2 页面，处理首次导航失败，新增无参数启动与最小化恢复后的实包画面检查 (Files: native/host.cpp, native/lifecycle.mjs, native/window-test.cpp, native/README.md, doc/API.md, CHANGELOG)
 - [2026-12-23 07:47] FEAT: 交付可视化设计器、共享工程、五套模板、流程与扩展、跨平台构建、离线宿主、首次引导和测试 (Files: apps/, packages/, native/, scripts/, examples/, .github/workflows/, index.html, vite.config.ts, README.md, doc/, CHANGELOG)

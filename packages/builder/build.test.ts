@@ -42,7 +42,13 @@ test('两个应用复用模板，各自持有页面、品牌、应用 ID 及输�
       [b, 'examples/office'],
     ] as const) {
       const result = await createInstaller({ project, projectDir, target, dryRun: true })
-      assert.deepEqual(result, { outputDir: resolve(projectDir, 'release', target), artifacts: [] })
+      assert.deepEqual(result, {
+        target,
+        arch: target === 'mac' && process.arch === 'arm64' ? 'arm64' : 'x64',
+        formats: { win: ['nsis'], linux: ['AppImage'], mac: ['dmg', 'zip'] }[target],
+        outputDir: resolve(projectDir, 'release', target),
+        artifacts: [],
+      })
     }
   }
 })

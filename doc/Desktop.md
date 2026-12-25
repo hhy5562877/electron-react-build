@@ -1,4 +1,12 @@
-# Windows 免安装设计器
+# ERB Studio 桌面设计器
+
+## 从业务项目启动
+
+在已安装 Electron 及 ERB 的可信业务目录下运行 `pnpm exec erb studio`。命令优先使用应用目录中的 Electron，从 `package.json` 的 `erb.project` 或 `erb.json` 展开工程。无默认工程时可从设计器开始新建。指定 `-c design.erb` 可打开独立文件，必要时用 `--app-dir` 指定应用目录。
+
+设计器加载当前快照，保存时选择目标文件。要让下次 CLI 构建使用另存后的设计，请同步[工程引用](Config.md)。点击「构建」并确认业务目录后，Studio 使用随包分发的 CLI 在该目录中执行，无需另装 ERB 源码。请确保 Node.js 24 在 PATH 内。命令在关闭设计器后退出。
+
+## Windows 免安装设计器
 
 在工作区内双击 `release/studio/Start Studio.cmd` 打开 ERB Studio，可以用当前工作区的工具链构建业务安装包。该启动器只为本次运行设置 `ERB_WORKSPACE`，不会更改系统环境变量。
 

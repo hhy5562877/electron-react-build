@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 export const root = fileURLToPath(new URL('.', import.meta.url))
-export const cache = join(root, '.cache')
+export const cache = existsSync(join(root, 'smoke.mjs')) ? join(root, '.cache') :
+  join(homedir(), '.cache', 'electron-react-builder')
 const version = '1.0.3967.48'
 const digest = 'c66357ac7f324ec9bcafe5241706a023b4122d8c22300c31de4b0eb220db689e'
 

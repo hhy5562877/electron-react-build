@@ -1,29 +1,36 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, writeFile, copyFile, rm, rename, lstat } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile, copyFile, rm, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { build, Platform, Arch, type Configuration, type WinPackager } from 'electron-builder'
+import type { Configuration, WinPackager } from 'electron-builder'
 import { parseProject, type Project } from '../schema/index.ts'
 import { compileHtml } from '../renderer/compile.ts'
 import { checkProject, application } from './project.ts'
 import { readComponents, stageComponents } from './components.ts'
+import { packageApplication } from './packager.ts'
+import { resolveOutput } from './output.ts'
+import { resolveTarget, targets, type Target, type TargetPlan, type Architecture } from './targets.ts'
+export { resolveTarget, type Target, type TargetPlan, type Architecture } from './targets.ts'
 export { loadProject, expandProject, checkProject } from './project.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const targets = {
-  win: { platform: Platform.WINDOWS, host: 'win32', id: 'windows', formats: ['nsis'] },
-  mac: { platform: Platform.MAC, host: 'darwin', id: 'macos', formats: ['dmg', 'zip'] },
-  linux: { platform: Platform.LINUX, host: 'linux', id: 'linux', formats: ['AppImage'] },
-} as const
-export type Target = keyof typeof targets
 export interface BuildOptions {
   project: Project
   projectDir: string
   target: Target
+  arch?: Architecture
+  formats?: string[]
+  output?: string
   dryRun?: boolean
   onProgress?: (message: string) => void
+}
+
+export interface InstallerResult extends TargetPlan {
+  outputDir: string
+  artifacts: string[]
+  appOutDir?: string
 }
 
 async function stageAssets(project: Project, target: Target, dir: string) {
@@ -114,45 +121,35 @@ async function wrapWindows(
   }
 }
 
-async function ensureOutput(projectDir: string, target: Target) {
-  for (const folder of [join(projectDir, 'release'), join(projectDir, 'release', target)]) {
-    const info = await lstat(folder).catch((error) => {
-      if (error.code === 'ENOENT') return undefined
-      throw Error('无法检查构建目录')
-    })
-    if (info && (!info.isDirectory() || info.isSymbolicLink()))
-      throw new Error('输出目录必须是应用内的真实目录')
-  }
-}
-
-export async function createInstaller(options: BuildOptions) {
+export async function createInstaller(options: BuildOptions): Promise<InstallerResult> {
   const { target, onProgress } = options
-  if (!Object.hasOwn(targets, target)) throw new Error('不支持的构建平台')
+  const selection = resolveTarget(target, options.arch, options.formats)
   const spec = targets[target]
   const project = parseProject(options.project)
   checkProject(project)
   if (!project.targets.includes(spec.id)) throw new Error('工程未启用所选平台')
   const app = await application(options.projectDir, project)
   const components = target === 'win' ? await readComponents(app.projectDir, app.components) : []
-  const outputDir = join(app.projectDir, 'release', target)
-  await ensureOutput(app.projectDir, target)
+  const outputDir = await resolveOutput(
+    app.projectDir,
+    app.main,
+    options.output === undefined ? join('release', target) : options.output,
+  )
+  const plan = { ...selection, outputDir }
   const label = app.name + '-' + project.app.version
-  if (options.dryRun) return { outputDir, artifacts: [] as string[] }
+  if (options.dryRun) return { ...plan, artifacts: [] }
   if (spec.host !== process.platform) throw new Error('请在目标操作系统的构建节点上运行')
   const dir = await mkdtemp(join(tmpdir(), 'erb-build-'))
   try {
     onProgress?.('正在编译离线安装界面')
     const assets = await stageAssets(project, target, dir)
-    const optional = await stageComponents(dir, components)
-    let signer: WinPackager | undefined
+    const nsis = selection.formats.includes('nsis')
+    const optional = nsis ? await stageComponents(dir, components) : undefined
     const config: Configuration = {
-      extends: null,
       appId: project.app.appId,
       productName: project.app.name,
       directories: { output: outputDir },
       ...(/^\d+\.\d+\.\d+$/.test(app.electron) ? { electronVersion: app.electron } : {}),
-      extraResources: [{ from: assets.sdk, to: 'erb' }],
-      ...(optional && !app.customFiles ? { files: ['**/*', '!optional/**'] } : {}),
       win: { executableName: app.name },
       nsis: {
         ...(optional ? { include: optional.include } : {}),
@@ -164,25 +161,21 @@ export async function createInstaller(options: BuildOptions) {
         allowToChangeInstallationDirectory: project.features.customDirectory,
         createDesktopShortcut: project.features.desktopShortcut,
       },
-      afterPack: async (context) => {
-        if (target === 'win') signer = context.packager as WinPackager
-      },
-      ...(target === 'mac' ? { dmg: await dmgSettings(project, dir) } : {}),
+      ...(selection.formats.includes('dmg') ? { dmg: await dmgSettings(project, dir) } : {}),
     }
-    onProgress?.('正在生成 ' + spec.formats.join(' 和 ') + ' 安装包')
-    const artifacts = await build({
-      projectDir: app.projectDir,
+    onProgress?.('正在生成 ' + plan.arch + ' ' + plan.formats.join(' 和 ') + ' 产物')
+    const { artifacts, signer, appOutDir } = await packageApplication(
+      plan,
+      app.projectDir,
       config,
-      publish: 'never',
-      targets: spec.platform.createTarget(
-        [...spec.formats],
-        target === 'mac' && process.arch === 'arm64' ? Arch.arm64 : Arch.x64,
-      ),
-    })
-    if (target === 'win') {
+      assets.sdk,
+      components.length > 0,
+    )
+    if (nsis) {
       onProgress?.('正在封装 Windows 离线安装器')
       return {
-        outputDir,
+        ...plan,
+        appOutDir,
         artifacts: await wrapWindows(
           project,
           app.name,
@@ -194,7 +187,7 @@ export async function createInstaller(options: BuildOptions) {
         ),
       }
     }
-    return { outputDir, artifacts }
+    return { ...plan, appOutDir, artifacts }
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 3 })
   }

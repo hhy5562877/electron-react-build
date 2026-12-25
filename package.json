@@ -1,13 +1,56 @@
 {
   "name": "electron-react-builder",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "erb": "./lib/cli/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/cli/api.d.ts",
+      "import": "./lib/cli/api.js",
+      "require": "./lib/cli/api.js"
+    },
+    "./sdk": {
+      "types": "./packages/sdk/sdk.d.cts",
+      "default": "./packages/sdk/sdk.cjs"
+    }
+  },
+  "files": [
+    "lib/cli/*.js",
+    "lib/cli/api.d.ts",
+    "lib/renderer/*.json",
+    "dist/",
+    "native/build.mjs",
+    "native/pack.mjs",
+    "native/host.cpp",
+    "native/installer.cpp",
+    "native/installer.hpp",
+    "packages/sdk/*.cjs",
+    "packages/sdk/sdk.d.cts",
+    "doc/",
+    "native/README.md",
+    "examples/*/erb.json",
+    "examples/*/package.json",
+    "examples/*/main.cjs",
+    "examples/*/index.html",
+    "examples/office/optional/",
+    "examples/office/license.txt",
+    "CHANGELOG"
+  ],
   "type": "module",
-  "description": "ERB 安装包设计工作台",
+  "description": "ERB · Electron 应用打包命令行、Node API 和 React 安装器设计器",
   "main": "dist/main.cjs",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build && node scripts/desktop.mjs",
+    "build:cli": "node --import tsx scripts/package-cli.mjs",
+    "prepack": "pnpm build && pnpm build:cli",
+    "package:cli": "pnpm pack --pack-destination release/cli",
+    "test:cli": "node scripts/cli-smoke.mjs",
     "studio": "electron .",
     "package:studio": "pnpm build && node scripts/package-studio.mjs",
     "test:ui": "node scripts/editor-smoke.mjs && node --import tsx scripts/renderer-smoke.mjs && node apps/desktop/smoke.mjs",
@@ -19,17 +62,17 @@
     "check": "pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {
+    "electron-builder": "26.18.0",
     "react": "^18.3.1",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
     "react-dom": "^18.3.1",
     "@xyflow/react": "^12.8.4",
     "lucide-react": "^0.577.0",
     "react-moveable": "^0.56.0",
-    "zod": "^4.1.12",
-    "lottie-web": "^5.13.0"
-  },
-  "devDependencies": {
+    "lottie-web": "^5.13.0",
     "electron": "45.6.1",
-    "electron-builder": "^26.0.12",
     "esbuild": "0.28.2",
     "@types/node": "^24.0.0",
     "@types/react": "^18.3.1",

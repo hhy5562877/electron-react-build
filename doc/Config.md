@@ -1,0 +1,63 @@
+# ERB 工程与应用配置
+
+## 从 Electron 应用开始
+
+在已安装 ERB 命令行工具的应用根目录执行以下命令。使用本地开发依赖时可通过 `pnpm exec erb` 调用。
+
+```powershell
+pnpm exec erb init --template modern
+pnpm exec erb validate
+pnpm exec erb build --dry-run
+```
+
+初始化只创建工程文件，不改写已有文件。产品名按 `build.productName`、`productName`、`name` 的顺序读取。应用标识优先读取 `build.appId`，缺省时从包名生成 `com.example.<包名>`。正式分发前请设置自己的稳定标识。实际打包还需在应用的 `package.json` 声明 Electron 版本，编译好 `main` 指向的程序。
+
+应用有版本号并且设计文件与应用清单位于同一目录时，默认创建精简的 `erb.json`，使用 `versionSource` 跟随应用版本。指定 `.erb` 后缀、将设计文件放在单独的目录或缺少应用版本时，初始化会写入包含页面与流程的完整工程快照，版本随快照保存。构建前确保快照与业务应用版本一致。
+
+## 工程查找顺序
+
+1. 显式 `--project` 指向的工程优先，相对路径从当前工作目录解析。默认将工程所在目录作为应用目录，可使用 `--app-dir` 分开指定。
+2. 省略 `--project` 时，在应用目录的 `package.json` 中查找 `erb.project`。应用目录默认为当前工作目录。可用内联对象，也可填写应用内的相对文件路径，如 `./design/product.erb`。路径用正斜杠分隔，不允许绝对路径、上级目录或越界链接。
+3. 没有 `erb.project` 时读取应用根目录的 `erb.json`。只有设计文件时也能校验和预览。如果应用已显式配置工程，`erb init` 需要另选 `--project` 文件名。
+
+独立工程的协议、素材和 `versionSource` 都相对工程文件所在目录解析。内联工程从应用目录解析。精简工程参考[视频示例](../examples/video/erb.json)，协议和可选组件参考[办公示例](../examples/office/package.json)。
+
+## 在 package.json 中配置
+
+可以将以下 `erb` 字段加入现有应用。此处只展示 ERB 使用的部分，应用其余字段保持不变。
+
+```json
+{
+  "erb": {
+    "project": {
+      "schemaVersion": 1,
+      "template": "modern",
+      "templateVersion": "1.0.0",
+      "app": {
+        "name": "示例工具",
+        "appId": "com.example.tools",
+        "versionSource": "package.json"
+      },
+      "brand": { "primaryColor": "#3155C7" }
+    },
+    "build": {
+      "target": "win",
+      "arch": "x64",
+      "formats": ["nsis", "zip"],
+      "output": "artifacts/win"
+    },
+    "components": []
+  }
+}
+```
+
+| 字段 | 用途 |
+| --- | --- |
+| `erb.project` | 工程对象或工程文件路径。已使用默认 `erb.json` 的应用可省略 |
+| `erb.build.target` | `win`、`mac` 或 `linux`，缺省时使用当前系统 |
+| `erb.build.arch` | `x64` 或 `arm64`，当前 Windows 安装宿主使用 x64 |
+| `erb.build.formats` | 目标格式数组，`["dir"]` 仅生成应用目录，需单独使用 |
+| `erb.build.output` | 应用内的相对输出目录。默认使用 `release/<target>`，自定义值直接作为产物目录 |
+| `erb.components` | 可选的 Windows 静态数据文件，规则见[原生宿主说明](../native/README.md) |
+
+应用原有顶层 `build` 继续存放 electron-builder 设置。命令行和构建 API 的显式值优先于 `erb.build`。如果默认平台为 `win`，临时改用 `--linux` 时，Windows 的架构、格式和输出目录都会跳过，避免将不同平台的产物写进同一目录。更多格式和限制见[构建目标](Targets.md)。

@@ -1,6 +1,6 @@
 # 应用接入与构建
 
-在 ERB 源码仓库使用 Node.js 24、pnpm 12 和已安装的项目依赖。示例固定使用 Electron 45.6.1，业务项目可以使用自己的 Electron 版本。构建目录应来自可信来源，electron-builder 会读取其中的配置和构建钩子。发布之前需要替换示例标识、产品协议和品牌资源。
+在业务应用中可[将 ERB 安装为开发依赖](../README.md#在业务项目中使用-cli)，执行 `pnpm exec erb`。源码仓库使用 Node.js 24、pnpm 12 和 `pnpm erb`。示例固定使用 Electron 45.6.1，业务项目可以使用自己的 Electron 版本。构建目录应来自可信来源，electron-builder 会读取其中的配置和构建钩子。发布之前需要替换示例标识、产品协议和品牌资源。
 
 ## 运行示例
 
@@ -16,11 +16,11 @@ pnpm erb build --project examples/video/erb.json --win
 pnpm erb build --project examples/office/erb.json --win
 ```
 
-- `init --template modern --project my-app/erb.json` 初始化可自由编辑的完整工程，拒绝覆盖。另有 minimal、enterprise、creative、professional。
+- `init --template modern --project my-app/erb.json` 在有版本号的应用中初始化跟随版本的精简配置，指定 `.erb` 可写出完整快照。两种方式都拒绝覆盖。另有 minimal、enterprise、creative、professional。
 - `preview` 在工程旁生成 `.erb-build/preview.html`。用浏览器打开本地文件即可演练流程，不会安装应用。
 - `build` 默认使用工程所在目录为 Electron 项目根。若设计工程单独存放，使用 `--app-dir` 指向已完成前端和主进程编译的应用项目。支持 `--win`、`--mac`、`--linux` 三选一。
 - `build --dry-run` 在任意系统校验模板、组件、流程、包名、版本、应用入口和目标平台。它跳过原生工具链、签名验证和实际打包。构建结果最后一行为含 outputDir 和 artifacts 的 JSON。
-- `packages/builder/index.ts` 的 `loadProject(file)`、`checkProject(project)` 和 `createInstaller({project,projectDir,target,dryRun,onProgress})` 可供仓库内 TypeScript 集成使用。各包目前在工作区内使用，未向公共注册表发布。
+- 业务脚本可通过 [Node API](API.md) 直接构建。平台、架构、格式和 `--dir` 规则见[构建目标](Targets.md)。构建文件包后运行 `pnpm erb verify --manifest examples/video/release/win/erb-manifest.json` [核对产物](Artifacts.md)。
 
 ## 多产品复用
 
@@ -91,4 +91,4 @@ Windows 需要 Visual Studio C++ x64 Build Tools 和 Windows SDK，首次构建�
 
 构建命令固定 `publish: never`。自动更新由业务项目的 electron-updater 和已有发布源负责。按应用独立配置 build.publish，核对更新清单、版本及哈希后再发布。Windows 更新源使用 NSIS 内包及其 blockmap，macOS 保留 ZIP。示例未配置更新服务器。
 
-[手动工作流](../.github/workflows/installers.yml) 在四种构建节点运行检查和视频示例打包，产物留存七天，仅供内部试验。工作流不注入证书，不上传到业务发布源。发布验收仍需在目标平台验证签名、首次引导、更新与卸载。
+[手动工作流](../.github/workflows/installers.yml) 在四种构建节点打包 CLI，在工作区外安装测试，再构建视频示例并校验清单。CLI 归档、应用安装包和清单留存七天，仅供内部试验。工作流不注入证书，不上传到业务发布源。发布验收仍需在目标平台验证签名、首次引导、更新与卸载。

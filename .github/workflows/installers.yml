@@ -34,10 +34,23 @@ jobs:
           version: 12.4.2
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - name: Pack ERB CLI
+        run: pnpm package:cli
+      - name: Test CLI installation in a separate project
+        run: pnpm test:cli
       - name: Build example
         run: pnpm erb build --project examples/video/erb.json --${{ matrix.target }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify example artifacts
+        run: pnpm erb verify --manifest examples/video/release/${{ matrix.target }}/erb-manifest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: erb-cli-${{ matrix.runner }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: release/cli/electron-react-builder-*.tgz
       - uses: actions/upload-artifact@v7
         with:
           name: video-demo-${{ matrix.runner }}
@@ -51,3 +64,4 @@ jobs:
             examples/video/release/*/*.zip
             examples/video/release/*/*.AppImage
             examples/video/release/*/*.yml
+            examples/video/release/*/erb-manifest.json

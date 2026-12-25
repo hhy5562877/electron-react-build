@@ -1,13 +1,18 @@
-import { build } from 'esbuild'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parseProject, validateProject, type Project } from '../schema/index.ts'
 import { actions } from '../plugin-sdk/index.ts'
 import '../plugin-sdk/extensions.tsx'
 import type { Runtime } from './Installer.tsx'
-export async function compileHtml(input: Project, mode: Runtime = 'preview'): Promise<string> {
-  const project = parseProject(input),
-    errors = validateProject(project, [...actions.keys()])
-  if (errors.length) throw Error(errors.join('；'))
+declare const ERB_PREBUILT: boolean
+
+export async function compileRuntime(mode: Runtime): Promise<{ js: string; css: string }> {
+  if (!['preview', 'windows', 'onboarding'].includes(mode)) throw Error('不支持的页面类型')
+  if (typeof ERB_PREBUILT !== 'undefined' && ERB_PREBUILT) {
+    const file = new URL('../renderer/' + mode + '.json', import.meta.url)
+    return JSON.parse(await readFile(file, 'utf8'))
+  }
+  const { build } = await import('esbuild')
   const result = await build({
     entryPoints: [fileURLToPath(new URL('./standalone.tsx', import.meta.url))],
     bundle: true,
@@ -19,9 +24,17 @@ export async function compileHtml(input: Project, mode: Runtime = 'preview'): Pr
     jsx: 'automatic',
   })
   const file = (ext: string) => result.outputFiles.find((f) => f.path.endsWith(ext))!.text
+  return { css: file('.css'), js: file('.js') }
+}
+
+export async function compileHtml(input: Project, mode: Runtime = 'preview'): Promise<string> {
+  const project = parseProject(input),
+    errors = validateProject(project, [...actions.keys()])
+  if (errors.length) throw Error(errors.join('；'))
   const data = JSON.stringify(project).replaceAll('<', '\\u003c')
-  const css = file('.css'),
-    js = file('.js').replace(/<\/script/gi, '<\\/script')
+  const runtime = await compileRuntime(mode)
+  const css = runtime.css,
+    js = runtime.js.replace(/<\/script/gi, '<\\/script')
   return (
     "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'\"><title>ERB</title><style>body{margin:0;overflow:hidden}#root{position:absolute;top:50%;left:50%}" +
     css +

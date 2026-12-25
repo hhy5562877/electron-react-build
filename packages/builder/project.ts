@@ -49,7 +49,7 @@ export function checkProject(project: Project) {
   if (issues.length) throw new Error(issues.join('；'))
 }
 
-async function readJson(file: string, maxSize: number): Promise<unknown> {
+export async function readJson(file: string, maxSize: number): Promise<unknown> {
   try {
     const info = await stat(file)
     if (!info.isFile() || info.size > maxSize) throw new Error()
@@ -65,8 +65,24 @@ export async function loadProject(file: string): Promise<Project> {
   return expandProject(await resolveAssets(raw, dirname(resolve(file))))
 }
 
+export const packageErb = componentConfig.extend({
+  project: z.union([z.string().min(1).max(512), z.record(z.string(), z.unknown())]).optional(),
+  build: z
+    .strictObject({
+      target: z.enum(['win', 'mac', 'linux']).optional(),
+      arch: z.enum(['x64', 'arm64']).optional(),
+      formats: z
+        .array(z.enum(['nsis', 'zip', 'dir', 'dmg', 'AppImage', 'appimage', 'deb']))
+        .min(1)
+        .max(3)
+        .optional(),
+      output: z.string().min(1).max(512).optional(),
+    })
+    .optional(),
+})
+
 const manifest = z.object({
-  erb: componentConfig.optional(),
+  erb: packageErb.optional(),
   name: z
     .string()
     .max(80)

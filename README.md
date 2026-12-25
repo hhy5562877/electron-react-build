@@ -1,10 +1,46 @@
-# ERB Studio · Electron 安装包设计器
+# ERB · Electron 应用打包工具与 React 安装包设计器
 
-ERB Studio 用 React 设计 Electron 应用的安装界面。你可以在画布上编辑欢迎页、协议、安装选项和进度页，用流程图连接安装、重试和完成动作，再把同一套页面与流程用于不同产品。
+ERB 将 `erb` 命令、Node.js API 和 Studio 设计器打成一个开发依赖。应用打包由 electron-builder 执行，ERB 负责工程校验、离线 React 页面、Windows 原生宿主和产物清单。你可以在画布上编辑欢迎页、协议、安装选项和进度页，用流程图连接安装、重试和完成动作，再把同一套页面与流程用于不同产品。
 
 Windows 将 React 页面和 NSIS 安装包一起封装到离线 `Setup.exe`。macOS 和 Linux 使用各自的分发格式，通过 SDK 在应用首次启动时展示引导页。
 
 ![ERB Studio 设计画布，左侧管理页面和图层，右侧编辑安装按钮属性](doc/images/workspace.png)
+
+## 在业务项目中使用 CLI
+
+使用 Node.js 24。当前版本通过本地 npm 包交付，尚未发布到公共注册表。在已安装依赖的 ERB 源码根目录运行 `pnpm package:cli`，得到 `release/cli/electron-react-builder-0.2.0.tgz`。已有该文件可直接从这一步开始，在自己的 Electron 应用根目录执行以下命令，将归档路径换成本机的位置。
+
+```powershell
+pnpm add -D "D:\Code\electron-react-builder\release\cli\electron-react-builder-0.2.0.tgz"
+pnpm exec erb init --template modern
+pnpm exec erb studio
+```
+
+也可用 `npm install -D <本地归档路径>` 安装，再用 `npx --no-install erb` 调用。应用需在 `package.json` 声明 Electron，设置稳定的 `build.appId` 和有效的 `name`、`version`、`main`。初始化读取品牌和版本，不覆盖现有工程。Studio 保存完整工程时，建议另存为 `design.erb`，后续通过 `-c design.erb` 指定，或在 `package.json` 设置 `"erb": { "project": "./design.erb" }`。
+
+先按业务项目的方式编译主进程和前端，确保 `main` 文件存在。以下命令在 Windows x64 上执行，生成品牌安装器需要下文所列 C++ 工具链。
+
+```powershell
+pnpm exec erb validate
+pnpm exec erb preview
+pnpm exec erb --win --dry-run --json
+pnpm exec erb --win --format "nsis,zip"
+pnpm exec erb verify --manifest release/win/erb-manifest.json
+```
+
+省略命令即执行 `build`，默认读取应用的 `erb.project` 或根目录的 `erb.json`。直接运行 `pnpm exec erb` 使用应用的构建设置或当前平台默认值。只生成可运行目录可用 `pnpm exec erb --dir`。在应用的 `package.json` 中也可以添加脚本。
+
+```json
+{
+  "scripts": {
+    "installer:edit": "erb studio",
+    "installer:check": "erb build --dry-run --json",
+    "dist:win": "erb --win --x64 --format nsis,zip --publish never"
+  }
+}
+```
+
+完整选项见 `pnpm exec erb --help`、[工程配置](doc/Config.md)、[平台与格式](doc/Targets.md)、[产物校验](doc/Artifacts.md)及 [Node API](doc/API.md)。只对可信应用执行构建，业务工程的打包钩子会在本机运行。
 
 ## 从源码启动
 
@@ -51,7 +87,7 @@ pnpm erb build --project examples/office/erb.json --win
 | --- | --- | --- | --- |
 | Windows x64 | `--win` | `release/win/` 下的 Setup、NSIS 和 blockmap | 安装前，当前用户安装 |
 | macOS | `--mac` | `release/mac/` 下的 DMG、ZIP，架构跟随构建机 | 接入 SDK 后首次启动 |
-| Linux x64 | `--linux` | `release/linux/` 下的 AppImage | 接入 SDK 后首次启动 |
+| Linux，默认 x64 | `--linux` | `release/linux/` 下的 AppImage，可选 DEB、ZIP | 接入 SDK 后首次启动 |
 
 ## 接入已有 Electron 应用
 
@@ -82,6 +118,8 @@ macOS 和 Linux 应用还需在创建主窗口前调用 `showOnboarding()`。参
 | pnpm test:ui | 构建后运行 Edge 交互、独立 HTML 与 Electron IPC 测试 |
 | pnpm test:native | 在 Windows 交互桌面检查实包欢迎页、最小化恢复，再安装、升级和卸载隔离演示应用 |
 | pnpm package:studio | 生成 Windows 免安装设计器和工作区启动入口 |
+| pnpm package:cli | 构建命令行、API、离线页面和 Studio，打成可安装的 .tgz |
+| pnpm test:cli | 在临时应用安装刚生成的 .tgz，验证命令与 Node API，Windows 上另测设计器构建与真实安装包 |
 | pnpm erb --help | 查看 CLI 选项 |
 
 提交前运行 `pnpm check`。界面测试和 Windows 原生测试需要单独运行。Windows 界面测试使用 Edge，其他平台需准备 Playwright Chromium。原生测试还需要 WebView2 Runtime 和上述 Windows 构建工具。

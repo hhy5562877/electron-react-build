@@ -1,99 +1,72 @@
-import { parseArgs } from 'node:util'
-import { fileURLToPath } from 'node:url'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import { writeFile, mkdir, access } from 'node:fs/promises'
-import { dirname, join, resolve, extname } from 'node:path'
-import { loadProject, checkProject, createInstaller, type Target } from '../builder/index.ts'
-import { createProject } from '../templates/index.ts'
-import { compileHtml } from '../renderer/compile.ts'
+#!/usr/bin/env node
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { parseCommand, help } from './args.ts'
 
-const help = `用法 pnpm erb <命令> [选项]
-  init      [--template modern] [--project erb.json]
-  studio    [--project path]
-  validate  [--project path]
-  preview   [--project path]
-  build     --win|--linux|--mac [--project path] [--app-dir path] [--dry-run]`
-
-async function main() {
-  const str = { type: 'string' } as const,
-    flag = { type: 'boolean' } as const
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: {
-      project: str,
-      'app-dir': str,
-      template: str,
-      win: flag,
-      mac: flag,
-      linux: flag,
-      'dry-run': flag,
-      help: flag,
-    },
-  })
-  const [command] = positionals
-  if (values.help || !command) {
-    console.log(help)
-    return
-  }
-  if (positionals.length !== 1 || !['init', 'studio', 'validate', 'preview', 'build'].includes(command))
-    throw new Error(help)
-  const file = resolve(values.project ?? 'erb.json')
-  if (!['.json', '.erb'].includes(extname(file).toLowerCase())) throw new Error('请选择 .json 或 .erb 文件')
-  if (command === 'init') {
-    const project = createProject(values.template)
-    await mkdir(dirname(file), { recursive: true })
-    await writeFile(file, JSON.stringify(project, null, 2) + '\n', { flag: 'wx' })
-    console.log(file)
-    return
-  }
-  if (command === 'studio') {
-    const root = fileURLToPath(new URL('../../', import.meta.url))
-    try {
-      await access(join(root, 'dist', 'main.cjs'))
-    } catch {
-      throw new Error('请先运行 pnpm build')
-    }
-    const args = [join(root, 'node_modules', 'electron', 'cli.js'), '.']
-    if (values.project) args.push('--project', file)
-    await promisify(execFile)(process.execPath, args, { cwd: root, windowsHide: true, shell: false })
-    return
-  }
-  const project = await loadProject(file)
-  checkProject(project)
-  if (command === 'validate') {
-    console.log('工程校验通过')
-    return
-  }
-  if (command === 'preview') {
-    const output = join(dirname(file), '.erb-build', 'preview.html')
-    await mkdir(dirname(output), { recursive: true })
-    await writeFile(output, await compileHtml(project, 'preview'))
-    console.log(output)
-    return
-  }
-  const targets = (['win', 'mac', 'linux'] as Target[]).filter((t) => values[t])
-  if (targets.length !== 1) throw new Error('请选择一个目标平台 --win、--mac 或 --linux')
-  const result = await createInstaller({
-    project,
-    projectDir: resolve(values['app-dir'] ?? dirname(file)),
-    target: targets[0],
-    dryRun: values['dry-run'],
-    onProgress: (message) => console.log(message),
-  })
-  console.log(JSON.stringify(result))
+const json = process.argv.slice(2).includes('--json')
+const stdout = process.stdout.write.bind(process.stdout)
+// electron-builder and its hooks may log directly to stdout. Reserve it for the CLI response.
+if (json) process.stdout.write = process.stderr.write.bind(process.stderr)
+const request_id = randomUUID()
+function success(data: object, plain = JSON.stringify(data)) {
+  stdout((json ? JSON.stringify({ result: true, code: 'OK', data, message: '', request_id }) : plain) + '\n')
 }
 
-main().catch((err) => {
-  const code = err?.code
+async function main() {
+  const args = parseCommand(process.argv.slice(2))
+  if (args.help) return success({ help }, help)
+  if (args.version) {
+    const { version } = await import('./runtime.ts')
+    return success({ version }, version)
+  }
+  const { initProject, build, verifyManifest } = await import('./api.ts')
+  switch (args.command) {
+    case 'init': {
+      const file = await initProject({ ...args.config, template: args.template })
+      return success({ file }, file)
+    }
+    case 'verify': {
+      const result = await verifyManifest(resolve(args.manifest!))
+      return success(result, '产物校验通过，共 ' + result.count + ' 个文件')
+    }
+    case 'build': {
+      const result = await build({
+        ...args.config,
+        ...args.build,
+        onProgress: (message) => console.error(message),
+      })
+      return success(result)
+    }
+    case 'studio': {
+      const { studio } = await import('./runtime.ts')
+      await studio(args.config)
+      return success({}, '设计器已退出')
+    }
+    default: {
+      const { resolveConfig } = await import('../builder/config.ts')
+      const { file, project } = await resolveConfig(args.config)
+      if (args.command === 'validate') return success({ file, app: project.app }, '工程校验通过')
+      const { preview } = await import('./runtime.ts')
+      const output = await preview(file, project)
+      return success({ output }, output)
+    }
+  }
+}
+
+main().catch((error: unknown) => {
+  const reason = (error as NodeJS.ErrnoException)?.code
   const message =
-    code === 'EEXIST'
+    reason === 'EEXIST'
       ? '文件已存在，初始化不会覆盖原文件'
-      : code === 'ENOENT'
-        ? '未找到应用目录、入口或依赖'
-        : err instanceof Error && !code
-          ? err.message.slice(0, 600)
-          : '命令失败，请检查输入与构建环境'
-  console.error('ERB · ' + message)
+      : reason === 'ENOENT'
+        ? '未找到工程、应用入口或构建工具，请检查路径及依赖'
+        : typeof reason === 'string' && reason.startsWith('ERR_PARSE_ARGS')
+          ? '参数无效，请运行 erb --help 查看选项'
+          : error instanceof Error && !reason && !error.message.includes('\n')
+            ? error.message.slice(0, 400)
+            : '命令失败，请检查工程、应用入口、构建工具及文件权限'
+  if (json)
+    stdout(JSON.stringify({ result: false, code: 'ERB_ERROR', message, data: null, request_id }) + '\n')
+  else console.error('ERB · ' + message)
   process.exitCode = 1
 })
