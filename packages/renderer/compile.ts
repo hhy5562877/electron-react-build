@@ -6,10 +6,10 @@ import '../plugin-sdk/extensions.tsx'
 import type { Runtime } from './Installer.tsx'
 declare const ERB_PREBUILT: boolean
 
-export async function compileRuntime(mode: Runtime): Promise<{ js: string; css: string }> {
+export async function compileRuntime(mode: Runtime, lottie = false): Promise<{ js: string; css: string }> {
   if (!['preview', 'windows', 'onboarding'].includes(mode)) throw Error('不支持的页面类型')
   if (typeof ERB_PREBUILT !== 'undefined' && ERB_PREBUILT) {
-    const file = new URL('../renderer/' + mode + '.json', import.meta.url)
+    const file = new URL('../renderer/' + mode + (lottie ? '-lottie' : '') + '.json', import.meta.url)
     return JSON.parse(await readFile(file, 'utf8'))
   }
   const { build } = await import('esbuild')
@@ -19,7 +19,11 @@ export async function compileRuntime(mode: Runtime): Promise<{ js: string; css: 
     minify: true,
     write: false,
     outdir: 'out',
-    define: { ERB_MODE: JSON.stringify(mode), 'process.env.NODE_ENV': '"production"' },
+    define: {
+      ERB_MOTION: JSON.stringify(lottie),
+      ERB_MODE: JSON.stringify(mode),
+      'process.env.NODE_ENV': '"production"',
+    },
     target: 'chrome105',
     jsx: 'automatic',
   })
@@ -31,8 +35,12 @@ export async function compileHtml(input: Project, mode: Runtime = 'preview'): Pr
   const project = parseProject(input),
     errors = validateProject(project, [...actions.keys()])
   if (errors.length) throw Error(errors.join('；'))
-  const data = JSON.stringify(project).replaceAll('<', '\\u003c')
-  const runtime = await compileRuntime(mode)
+  const payload = { ...project, library: [] }
+  const data = JSON.stringify(payload).replaceAll('<', '\\u003c')
+  const runtime = await compileRuntime(
+    mode,
+    project.pages.some((page) => page.layers.some((layer) => layer.type === 'lottie' && !layer.hidden)),
+  )
   const css = runtime.css,
     js = runtime.js.replace(/<\/script/gi, '<\\/script')
   return (

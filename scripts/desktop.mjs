@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { cp } from 'node:fs/promises'
 
 await build({
   entryPoints: ['apps/desktop/main.ts', 'apps/desktop/preload.ts'],
@@ -12,3 +13,4 @@ await build({
   external: ['electron'],
   define: { 'process.env.NODE_ENV': '"production"' },
 })
+await cp('packages/nsis/templates', 'dist/nsis', { recursive: true })

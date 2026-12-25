@@ -6,8 +6,10 @@ import { compileRuntime } from '../packages/renderer/compile.ts'
 async function bundle() {
   await mkdir('lib/renderer', { recursive: true })
   for (const mode of /** @type {const} */ (['windows', 'preview', 'onboarding'])) {
-    const runtime = await compileRuntime(mode)
-    await writeFile('lib/renderer/' + mode + '.json', JSON.stringify(runtime))
+    for (const lottie of [false, true]) {
+      const runtime = await compileRuntime(mode, lottie)
+      await writeFile('lib/renderer/' + mode + (lottie ? '-lottie' : '') + '.json', JSON.stringify(runtime))
+    }
   }
   await build({
     entryPoints: ['packages/cli/index.ts', 'packages/cli/api.ts'],

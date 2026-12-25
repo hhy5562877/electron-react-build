@@ -80,11 +80,18 @@ async function exercise() {
     stdio: 'inherit',
   })
   assert.equal(erb(['--version']).version, version)
+  assert.equal(erb(['templates', 'list']).templates.length, 19)
+  assert.equal(erb(['doctor']).version, version)
+  await access(erb(['templates', 'preview', 'skyline']).output)
   assert.equal(
     erb(['validate', '-c', 'node_modules/electron-react-builder/examples/office/erb.json']).app.appId,
     'com.example.erb.office',
   )
   erb(['init'])
+  assert.equal(erb(['nsis', 'inspect']).mode, 'managed')
+  assert.equal(erb(['nsis', 'validate']).validation, 'static')
+  assert.equal(erb(['nsis', 'export']).files.length, 5)
+  erb(['nsis', 'export'], true)
   erb(['init'], true)
   assert.equal(erb(['validate']).app.appId, fixture.build.appId)
   const preview = erb(['preview'])
@@ -114,13 +121,14 @@ async function exercise() {
     fixture.erb = { build: { formats: ['dir'], output: 'release/desktop' } }
     await writeFile(join(cwd, 'package.json'), JSON.stringify(fixture))
     await desktop(fixture.build.appId)
-    delete fixture.erb
+    fixture.erb = { installation: { mode: 'custom', script: 'installer/installer.nsi' } }
     await writeFile(join(cwd, 'package.json'), JSON.stringify(fixture))
     const dir = erb(['--dir', '-o', 'release/unpacked'])
     await access(join(dir.appOutDir, 'resources/erb/sdk.cjs'))
     await access(join(dir.appOutDir, 'resources/business.html'))
     assert.equal(await readFile(join(dir.appOutDir, 'resources/business-hook.txt'), 'utf8'), 'afterPack')
     const build = erb(['build', '--win', '--format', 'nsis,zip'])
+    assert.ok(build.shellBytes > 0 && build.shellBytes <= 768 * 1024)
     assert.ok(build.artifacts.some((/** @type {string} */ file) => file.endsWith('-Setup.exe')))
     assert.ok(build.artifacts.some((/** @type {string} */ file) => file.endsWith('.zip')))
     assert.equal(erb(['verify', '--manifest', build.manifest]).count, build.artifacts.length)

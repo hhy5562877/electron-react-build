@@ -1,18 +1,16 @@
 import { useRef, useState, useEffect } from 'react'
 import { type Project, type Layer } from '../schema/index.ts'
-import { runWorkflow, type FlowBranch, type WorkflowHost } from '../workflow/index.ts'
+import type { FlowBranch } from '../workflow/model.ts'
+import { executeWorkflow, type WorkflowHost } from '../workflow/runtime.ts'
 import { LayerView, position, type Session } from '../components/index.tsx'
 import { actions } from '../plugin-sdk/index.ts'
 import '../plugin-sdk/extensions.tsx'
 import '../components/skin.css'
 
 export type Runtime = 'windows' | 'preview' | 'onboarding'
-type Scenario = 'ok' | 'disk' | 'error' | 'denied'
-type Webview = {
-  postMessage: (cmd: string) => void
-  addEventListener: (type: 'message', fn: (e: MessageEvent) => void) => void
-  removeEventListener: (type: 'message', fn: (e: MessageEvent) => void) => void
-}
+import { connect, stages, type Webview } from './bridge.ts'
+export type Scenario =
+  'ok' | 'disk' | 'error' | 'denied' | 'upgrade' | 'uninstall' | 'rollback' | 'download' | 'recovery'
 const env = window as Window & {
   chrome?: { webview?: Webview }
   erbOnboarding?: { done: () => void; dismiss: () => void; minimize: () => void }
@@ -33,13 +31,21 @@ export function Installer({
   const [page, setPage] = useState('welcome'),
     [terms, showTerms] = useState(false),
     [note, notify] = useState(''),
-    [status, report] = useState('')
-  const [path, setPath] = useState('C:\\Users\\User\\AppData\\Local\\Programs\\' + p.app.name)
+    [status, report] = useState(''),
+    [installedVersion, setVersion] = useState(''),
+    [fields, setFields] = useState<Record<string, string>>({}),
+    [logs, log] = useState<string[]>([])
+  const [path, setPath] = useState(
+    p.installation?.scope === 'machine'
+      ? 'C:\\Program Files\\' + p.app.name
+      : 'C:\\Users\\User\\AppData\\Local\\Programs\\' + p.app.name,
+  )
   const [freeMB, space] = useState<number | undefined>(web ? undefined : scenario === 'disk' ? 10 : 128000)
   const [progress, advance] = useState(-1),
     [finished, finish] = useState(false),
     [leaving, leave] = useState(false)
   const [values, set] = useState<Record<string, boolean>>({
+    purgeData: false,
     agreed: !p.features.license,
     desktopShortcut: p.features.desktopShortcut,
     autoLaunch: p.features.autoLaunch,
@@ -49,8 +55,7 @@ export function Installer({
   const modules = useRef<Session['components']>(
     mode === 'preview' ? [{ id: 'sample', label: '示例素材', selected: true }] : [],
   )
-  const respond = useRef<((branch: FlowBranch) => void) | undefined>(),
-    done = useRef<((ok: boolean) => void) | undefined>()
+  const respond = useRef<((branch: FlowBranch) => void) | undefined>()
   const toggle = (key: string, v: boolean) => {
     latest.current = { ...latest.current, [key]: v }
     set(latest.current)
@@ -69,22 +74,30 @@ export function Installer({
     const controller = new AbortController(),
       signal = controller.signal
     let failed = false
-    const listener = ({ data }: MessageEvent) => {
-      if (data?.type !== 'state') return
-      if (Array.isArray(data.components)) modules.current = data.components
-      setPath(data.path)
-      space(data.freeMB)
-      if (data.phase === 'error') {
-        report(data.error)
-        notify(data.error)
-      }
-      if (['success', 'error'].includes(data.phase)) {
-        done.current?.(data.phase === 'success')
-        done.current = undefined
-      }
-    }
-    web?.addEventListener('message', listener)
-    web?.postMessage('ready')
+    const bridge = connect(
+      web,
+      (data) => {
+        modules.current = data.components
+        setPath(data.path)
+        space(data.freeMB)
+        if (!data.operation && data.phase === 'ready') {
+          setVersion(data.installedVersion || '')
+          if (/^[10]$/.test(data.autoLaunch)) toggle('autoLaunch', data.autoLaunch === '1')
+        }
+        if (data.phase === 'error') {
+          const message = data.error + (data.code ? ' (' + data.code + ')' : '')
+          report(message)
+          if (!data.operation) notify(message)
+        }
+        if (data.phase === 'installing' || data.phase === 'checking') {
+          const label = stages[data.stage] || '正在安装应用'
+          report(label + '…')
+          log((lines) => (lines.at(-1) === label ? lines : [...lines.slice(-19), label]))
+        }
+        if (data.phase === 'success') advance(100)
+      },
+      signal,
+    )
     const install = async (pageId?: string) => {
       setPage(pageId ?? 'progress')
       report('正在安装应用…')
@@ -95,15 +108,27 @@ export function Installer({
           ?.filter((c) => latest.current['component.' + c.id] ?? c.selected)
           .map((c) => c.id)
         const command = latest.current.desktopShortcut ? 'install' : 'install-no-desktop'
-        return new Promise<boolean>((resolve) => {
-          done.current = resolve
-          web.postMessage(command + (modules.current?.length ? ':' + selected?.join(',') : ''))
-        })
+        return bridge.request(
+          Number(latest.current.autoLaunch) +
+            '|' +
+            command +
+            (modules.current?.length ? ':' + selected?.join(',') : ''),
+        )
       }
       for (let i = 0; i <= 100; i += 5) {
         signal.throwIfAborted()
         advance(i)
+        if (i % 25 === 0) {
+          const label = ['检查安装环境', '备份当前版本', '解压应用文件', '写入系统配置', '完成'][i / 25]
+          report(label)
+          log((lines) => [...lines.slice(-19), label])
+        }
         await wait(80)
+      }
+      if (!failed && scenario === 'rollback') {
+        failed = true
+        report('升级失败，已恢复原版本')
+        return false
       }
       if (!failed && (scenario === 'error' || scenario === 'denied')) {
         failed = true
@@ -129,8 +154,7 @@ export function Installer({
             report('磁盘可用空间不足')
             return false
           }
-          web?.postMessage('check')
-          return true
+          return web ? bridge.request('check') : true
         }
         if (n.kind === 'install') return install(n.pageId)
         if (n.kind === 'dialog')
@@ -143,18 +167,66 @@ export function Installer({
         return handler.run({ project: p, values: { ...latest.current }, simulation: mode === 'preview' })
       },
     }
-    if (mode !== 'onboarding')
-      void runWorkflow(p.flow, host, signal)
-        .then(() => {
-          if (!signal.aborted) close()
-        })
-        .catch((e) => {
-          if (!signal.aborted) notify(e.message)
-        })
-    return () => {
-      controller.abort()
-      web?.removeEventListener('message', listener)
+    async function run() {
+      const initial = await bridge.ready
+      signal.throwIfAborted()
+      const has = (key: string) => p.pages.some((a) => a.id === key)
+      if (initial?.uninstall || scenario === 'uninstall') {
+        if (!has('uninstall')) {
+          ask('确认卸载 ' + p.app.name + '？')
+          if (
+            !(await new Promise<boolean>((resolve) => {
+              reply.current = resolve
+            }))
+          )
+            return close()
+        } else if ((await host.page('uninstall')) !== 'next') return close()
+        if (web) {
+          web.postMessage(latest.current.purgeData ? 'remove-cache' : 'remove')
+          return
+        }
+        setPage(has('uninstalling') ? 'uninstalling' : 'progress')
+        report('正在卸载应用…')
+        await wait(1200)
+        signal.throwIfAborted()
+        if (has('uninstalled')) await host.page('uninstalled')
+        return close()
+      }
+      if (scenario === 'download' && has('download')) {
+        setPage('download')
+        report('正在下载应用…')
+        for (let i = 0; i <= 100; i += 5) {
+          signal.throwIfAborted()
+          advance(i)
+          await wait(150)
+        }
+      }
+      const upgrade = !!initial?.installedVersion || scenario === 'upgrade' || scenario === 'rollback'
+      const recovery = (!!initial?.recovering || scenario === 'recovery') && has('recovery')
+      if (recovery) report('检测到上次安装中断。继续后将恢复安装状态并重试。')
+      if (upgrade && !initial?.installedVersion) setVersion('0.9.0')
+      const workflowHost: WorkflowHost = {
+        ...host,
+        page: async (id) => {
+          if (id === 'welcome' && (recovery || (upgrade && has('upgrade')))) {
+            const result = await host.page(recovery ? 'recovery' : 'upgrade')
+            if (result !== 'next') {
+              close()
+              controller.abort()
+            }
+            return 'next'
+          }
+          return host.page(id)
+        },
+      }
+      await executeWorkflow(p.flow, workflowHost, signal)
+      if (!signal.aborted) close()
     }
+    if (mode !== 'onboarding')
+      void run().catch((e) => {
+        if (!signal.aborted) notify(e.message)
+      })
+    return () => controller.abort()
   }, [p, mode, scenario])
   function act(action: Layer['action']) {
     if (leaving) return
@@ -176,6 +248,7 @@ export function Installer({
       toggle('agreed', true)
       return
     }
+    if (action === 'browse' && (p.installation?.scope === 'machine' || !p.features.customDirectory)) return
     if (action === 'browse' && !web) {
       setPath('D:\\Apps\\' + p.app.name)
       return
@@ -237,6 +310,13 @@ export function Installer({
     toggle,
     onAction: act,
     components: modules.current,
+    scope: p.installation?.scope ?? 'user',
+    logs,
+    installedVersion,
+    fields,
+    setValue: (key, value) => setFields((prev) => ({ ...prev, [key]: value.slice(0, 256) })),
+    speed: scenario === 'download' ? '8.0 MB/s' : undefined,
+    eta: scenario === 'download' ? Math.ceil((100 - progress) * 0.03) + ' 秒' : undefined,
   }
   const message = dialog || note
   function dismiss(ok: boolean) {

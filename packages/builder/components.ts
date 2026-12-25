@@ -2,7 +2,7 @@ import { lstat, readFile, realpath, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { z } from 'zod'
 
-const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d)$/i
+const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d|autolaunch|hwnd)$/i
 const item = z
   .object({
     id: z
@@ -65,36 +65,51 @@ export async function readComponents(projectDir: string, config: Entry[]) {
 // Only validated ASCII IDs, fixed extensions, indexes and boolean literals enter NSIS.
 function nsis(components: Component[]) {
   const init: string[] = [],
-    install: string[] = []
+    install: string[] = [],
+    record: string[] = []
   components.forEach(({ id, selected, name }, i) => {
     const variable = '$ErbChoice' + i
     const value = '"ERB_' + id + '"'
     init.push(
       'Var /GLOBAL ErbChoice' + i,
-      'ReadRegStr ' + variable + ' HKCU "Software\\${APP_GUID}" ' + value,
+      'ReadRegStr ' + variable + ' ${ERB_COMPONENT_HIVE} "Software\\${APP_GUID}" ' + value,
       '${If} ' + variable + ' != "1"',
       '${AndIf} ' + variable + ' != "0"',
       'StrCpy ' + variable + ' "' + Number(selected) + '"',
       '${EndIf}',
       '${StdUtils.GetParameter} ' + variable + ' "erb-' + id + '" ' + variable,
+      '${If} ' + variable + ' != "1"',
+      '${AndIf} ' + variable + ' != "0"',
+      'SetErrorLevel 87',
+      'Quit',
+      '${EndIf}',
     )
     install.push(
       '${If} ' + variable + ' == "1"',
       'File "/oname=' + name + '" "${ERB_OPTIONAL_ROOT}\\' + name + '"',
-      'WriteRegStr HKCU "Software\\${APP_GUID}" ' + value + ' "1"',
-      '${Else}',
-      'WriteRegStr HKCU "Software\\${APP_GUID}" ' + value + ' "0"',
       '${EndIf}',
     )
+    record.push('WriteRegStr ${ERB_COMPONENT_HIVE} "Software\\${APP_GUID}" ' + value + ' ' + variable)
   })
   return [
     '!define ERB_OPTIONAL_ROOT "${__FILEDIR__}"',
+    '!ifdef ERB_MANAGED',
+    '!define ERB_COMPONENT_HIVE SHELL_CONTEXT',
+    '!else',
+    '!define ERB_COMPONENT_HIVE HKCU',
+    '!endif',
+    '!macro erbRecordChoices',
+    ...record,
+    '!macroend',
     '!macro customInit',
     ...init,
     '!macroend',
     '!macro customInstall',
     'SetOutPath "$INSTDIR\\resources\\erb-components"',
     ...install,
+    '!ifndef ERB_MANAGED',
+    '!insertmacro erbRecordChoices',
+    '!endif',
     'SetOutPath "$INSTDIR"',
     '!macroend',
     '',

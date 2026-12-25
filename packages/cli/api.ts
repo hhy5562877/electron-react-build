@@ -3,6 +3,8 @@ import { createInstaller, type Target } from '../builder/index.ts'
 import { resolveConfig, initProject } from '../builder/config.ts'
 import { writeManifest, verifyManifest } from '../builder/artifacts.ts'
 export { initProject, verifyManifest }
+export { exportNsis } from '../nsis/index.ts'
+export { listTemplates } from './tools.ts'
 
 const pathOption = z
   .string()
@@ -19,6 +21,7 @@ const buildSchema = z.strictObject({
   arch: z.enum(['x64', 'arm64']).optional(),
   formats: z.array(z.string().min(1).max(16)).min(1).max(4).optional(),
   dryRun: z.boolean().optional(),
+  delivery: z.enum(['offline', 'fixed', 'latest', 'all']).optional(),
   onProgress: z.custom<(message: string) => void>((fn) => typeof fn === 'function').optional(),
 })
 export type BuildRequest = z.infer<typeof buildSchema>
@@ -51,6 +54,7 @@ export async function build(options: BuildRequest = {}) {
     formats: flags.formats ?? (inherit ? defaults.formats : undefined),
     output: flags.output ?? (inherit ? defaults.output : undefined),
     dryRun: flags.dryRun,
+    delivery: flags.delivery ?? (inherit ? defaults.delivery : undefined),
     onProgress: flags.onProgress,
   })
   const manifest =

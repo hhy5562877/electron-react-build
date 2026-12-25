@@ -1,6 +1,6 @@
 {
   "name": "electron-react-builder",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "license": "MIT",
   "engines": {
     "node": ">=24"
@@ -25,6 +25,10 @@
     "lib/renderer/*.json",
     "dist/",
     "native/build.mjs",
+    "native/online*.cpp",
+    "native/online*.hpp",
+    "native/online-build.mjs",
+    "packages/nsis/templates/",
     "native/pack.mjs",
     "native/host.cpp",
     "native/installer.cpp",
@@ -53,8 +57,10 @@
     "test:cli": "node scripts/cli-smoke.mjs",
     "studio": "electron .",
     "package:studio": "pnpm build && node scripts/package-studio.mjs",
+    "test:templates": "node --import tsx scripts/template-smoke.mjs",
+    "test:nsis": "node --import tsx packages/nsis/smoke.mjs",
     "test:ui": "node scripts/editor-smoke.mjs && node --import tsx scripts/renderer-smoke.mjs && node apps/desktop/smoke.mjs",
-    "test:native": "node native/smoke.mjs && node native/lifecycle.mjs",
+    "test:native": "node native/smoke.mjs && node native/lifecycle.mjs && node --import tsx native/online-smoke.mjs",
     "start": "pnpm build && pnpm studio",
     "erb": "tsx packages/cli/index.ts",
     "test": "tsx --test packages/*/*.test.ts",

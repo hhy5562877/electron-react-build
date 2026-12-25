@@ -21,6 +21,23 @@ async function main() {
   }
   const { initProject, build, verifyManifest } = await import('./api.ts')
   switch (args.command) {
+    case 'templates': {
+      const { listTemplates, templatePreview } = await import('./tools.ts')
+      if (args.sub === 'list') {
+        const templates = listTemplates()
+        return success({ templates }, templates.map(({ id, name }) => id.padEnd(16) + name).join('\n'))
+      }
+      const output = await templatePreview(args.template!)
+      return success({ output }, output)
+    }
+    case 'nsis': {
+      const { nsisCommand } = await import('./tools.ts')
+      return success(await nsisCommand(args.sub, args.config, args.build.output))
+    }
+    case 'doctor': {
+      const { doctor } = await import('./tools.ts')
+      return success(await doctor())
+    }
     case 'init': {
       const file = await initProject({ ...args.config, template: args.template })
       return success({ file }, file)

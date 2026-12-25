@@ -2,8 +2,11 @@ import { layerSchema, parseProject, type Layer, type Page, type Project } from '
 import { defaultWorkflow } from '../workflow/index.ts'
 import { templates, defineTemplate } from '../plugin-sdk/index.ts'
 import '../plugin-sdk/extensions.tsx'
+import { designs, designIds, type Design } from './catalog.ts'
+import { designPages } from './designPages.ts'
 
 export const templateNames: Record<string, string> = {
+  ...Object.fromEntries(designIds.map((id) => [id, designs[id].slice(0, 2).join(' · ')])),
   modern: '湖光 · 清新',
   minimal: '留白 · 极简',
   enterprise: '蓝图 · 企业',
@@ -34,6 +37,11 @@ export const names: Record<string, string> = {
   ring: '环形进度',
   status: '阶段状态',
   log: '安装日志',
+  speed: '下载速度',
+  eta: '预计剩余时间',
+  version: '版本信息',
+  scope: '安装范围',
+  purgeData: '清理安装器数据',
   video: '视频',
   carousel: '轮播图',
   lottie: 'Lottie',
@@ -157,16 +165,23 @@ function pagesFor(template: string): Page[] {
   ]
 }
 function preset(template: string): Project {
-  const pages = pagesFor(template)
+  const design = Object.hasOwn(designs, template) ? (template as Design) : undefined
+  const pages = design ? designPages(design, make) : pagesFor(template)
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     template,
-    templateVersion: '1.0.0',
+    templateVersion: design ? '2.0.0' : '1.0.0',
     width: 720,
     height: 460,
     app: { name: '云屿网盘', appId: 'com.example.yunyu', version: '1.0.0' },
     brand: {
-      primaryColor: template === 'creative' ? '#d44f3b' : template === 'professional' ? '#12635a' : '#2166f3',
+      primaryColor: design
+        ? designs[design][2]
+        : template === 'creative'
+          ? '#d44f3b'
+          : template === 'professional'
+            ? '#12635a'
+            : '#2166f3',
       background: '',
       logo: '',
     },
@@ -184,8 +199,8 @@ function preset(template: string): Project {
   }
 }
 for (const id of Object.keys(templateNames))
-  defineTemplate({ id, version: '1.0.0', create: () => preset(id) })
-export function createProject(name = 'modern'): Project {
+  defineTemplate({ id, version: Object.hasOwn(designs, id) ? '2.0.0' : '1.0.0', create: () => preset(id) })
+export function createProject(name = 'skyline'): Project {
   const template = templates.get(name.replace('@erb/template-', ''))
   if (!template) throw new Error('未找到指定模板')
   return parseProject(template.create())
@@ -194,6 +209,7 @@ export function applyTemplate(name: string, previous: Project) {
   const next = createProject(name)
   const old = templates.get(previous.template)?.create()
   return {
+    ...previous,
     ...next,
     app: previous.app,
     brand: {

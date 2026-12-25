@@ -44,7 +44,7 @@ const schema = metadata.safeExtend({
     .array(
       z.strictObject({
         path: pathSchema,
-        role: z.enum(['setup', 'nsis', 'archive', 'installer', 'blockmap', 'update']),
+        role: z.enum(['setup', 'nsis', 'archive', 'installer', 'blockmap', 'update', 'webSetup', 'channel']),
         size: z.number().int().positive(),
         sha256: z.string().regex(/^[0-9a-f]{64}$/),
       }),
@@ -63,6 +63,8 @@ type Build = {
 
 function roleOf(path: string, requested: readonly string[]): Entry['role'] {
   const name = basename(path).toLowerCase()
+  if (requested.includes('nsis') && name.endsWith('-websetup.exe')) return 'webSetup'
+  if (requested.includes('nsis') && name.endsWith('-stable.erb-channel')) return 'channel'
   if (requested.includes('nsis') && name.endsWith('-setup.exe')) return 'setup'
   if (requested.includes('nsis') && name.endsWith('-nsis.exe')) return 'nsis'
   if (requested.includes('zip') && name.endsWith('.zip')) return 'archive'

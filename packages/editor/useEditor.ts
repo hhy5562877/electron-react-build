@@ -23,6 +23,7 @@ function loadDraft() {
   return createProject()
 }
 export function useEditor() {
+  const [previewState, preview] = useState<'normal' | 'hover' | 'press' | 'disabled'>('normal')
   const [p, update] = useState(loadDraft),
     [pageId, view] = useState('welcome'),
     [ids, select] = useState<string[]>(['primary'])
@@ -34,6 +35,7 @@ export function useEditor() {
   const page = p.pages.find((a) => a.id === pageId) ?? p.pages[0]
   const selected = page.layers.filter((l) => ids.includes(l.id)),
     active = selected.at(-1)
+  useEffect(() => preview('normal'), [pageId, ids])
   useEffect(() => {
     if (!notice) return
     const t = setTimeout(() => say(''), 3500)
@@ -172,6 +174,8 @@ export function useEditor() {
   }
   return {
     p,
+    previewState,
+    preview,
     page,
     selected,
     ids,

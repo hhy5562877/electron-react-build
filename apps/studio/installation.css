@@ -1,0 +1,53 @@
+.dialog.installation {
+  width: min(680px, 94vw);
+}
+.policy-options .setting {
+  min-height: 34px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+.installation .policy-options :is(select, input:not([type='checkbox'])) {
+  width: min(260px, 55%);
+}
+.script-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 14px 0;
+  flex-wrap: wrap;
+}
+.script-controls b {
+  flex: 1;
+}
+.script-controls select {
+  width: auto;
+}
+.nsis-source {
+  height: min(360px, 42vh);
+  background: #192230;
+  color: #e3efff;
+  line-height: 1.65;
+  overflow: auto;
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 12px;
+  user-select: text;
+}
+.nsis-source .added {
+  color: #7ee9bc;
+}
+.nsis-source .removed {
+  color: #ffa7a7;
+}
+.build-summary {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.build-summary .setting {
+  justify-content: space-between;
+  gap: 8px;
+}
+.build-summary .setting span:last-child {
+  white-space: nowrap;
+}

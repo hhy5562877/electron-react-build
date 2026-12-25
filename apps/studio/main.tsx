@@ -17,6 +17,7 @@ import {
   RotateCcw,
   FilePlus2,
   CheckCircle2,
+  ShieldCheck,
 } from 'lucide-react'
 import { useEditor } from '../../packages/editor/useEditor.ts'
 import { Canvas } from '../../packages/editor/Canvas.tsx'
@@ -25,12 +26,14 @@ import { Inspector } from '../../packages/editor/Inspector.tsx'
 import { parseProject, validateProject } from '../../packages/schema/index.ts'
 import { actions } from '../../packages/plugin-sdk/index.ts'
 import { createProject } from '../../packages/templates/index.ts'
-import { Installer } from '../../packages/renderer/Installer.tsx'
+import { Installer, type Scenario } from '../../packages/renderer/Installer.tsx'
 import { Settings } from './Settings.tsx'
 import { Reuse } from './Reuse.tsx'
 import type { Project } from '../../packages/schema/index.ts'
 import './style.css'
 const Flow = lazy(() => import('../../packages/workflow/WorkflowEditor.tsx'))
+const Installation = lazy(() => import('./Installation.tsx'))
+const Build = lazy(() => import('./Build.tsx'))
 function Studio() {
   const e = useEditor(),
     { p, say } = e
@@ -39,7 +42,7 @@ function Studio() {
   const [flow, view] = useState(false),
     [modal, show] = useState(''),
     [menu, toggle] = useState(false)
-  const [scenario, test] = useState<'ok' | 'disk' | 'error' | 'denied'>('ok'),
+  const [scenario, test] = useState<Scenario>('ok'),
     [count, reset] = useState(0)
   const problems = validateProject(p, [...actions.keys()])
   function dismiss() {
@@ -95,7 +98,7 @@ function Studio() {
   }
   useEffect(() => {
     function key(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') {
+      if (ev.key === 'Escape' && !document.querySelector('.dialog[aria-busy="true"]')) {
         dismiss()
         return
       }
@@ -161,6 +164,10 @@ function Studio() {
               <Settings2 />
               品牌与应用
             </button>
+            <button onClick={() => show('installation')}>
+              <ShieldCheck />
+              安装策略
+            </button>
           </div>
         )}
         <nav className="modes">
@@ -182,6 +189,9 @@ function Studio() {
           </button>
           <button title="品牌与应用" onClick={() => show('settings')}>
             <Settings2 />
+          </button>
+          <button title="安装策略" onClick={() => show('installation')}>
+            <ShieldCheck />
           </button>
           <i />
           <button className="outline" onClick={() => (problems.length ? say(problems[0]) : show('preview'))}>
@@ -250,6 +260,11 @@ function Studio() {
                   onChange={(ev) => test(ev.target.value as typeof scenario)}
                 >
                   <option value="ok">正常安装</option>
+                  <option value="upgrade">升级安装</option>
+                  <option value="uninstall">卸载应用</option>
+                  <option value="recovery">中断恢复</option>
+                  <option value="rollback">失败回滚</option>
+                  <option value="download">在线下载</option>
                   <option value="disk">磁盘不足</option>
                   <option value="error">安装失败</option>
                   <option value="denied">权限拒绝</option>
@@ -271,8 +286,16 @@ function Studio() {
             </div>
           ) : modal === 'reuse' && source ? (
             <Reuse source={source} e={e} close={close} />
+          ) : modal === 'installation' || modal === 'build' ? (
+            <Suspense fallback={<div className="dialog">加载中…</div>}>
+              {modal === 'build' ? (
+                <Build project={p} close={close} change={() => show('installation')} />
+              ) : (
+                <Installation editor={e} close={close} />
+              )}
+            </Suspense>
           ) : (
-            <Settings editor={e} build={modal === 'build'} close={close} />
+            <Settings editor={e} close={close} />
           )}
         </div>
       )}

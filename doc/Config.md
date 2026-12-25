@@ -61,3 +61,9 @@ pnpm exec erb build --dry-run
 | `erb.components` | 可选的 Windows 静态数据文件，规则见[原生宿主说明](../native/README.md) |
 
 应用原有顶层 `build` 继续存放 electron-builder 设置。命令行和构建 API 的显式值优先于 `erb.build`。如果默认平台为 `win`，临时改用 `--linux` 时，Windows 的架构、格式和输出目录都会跳过，避免将不同平台的产物写进同一目录。更多格式和限制见[构建目标](Targets.md)。
+
+## v2 安装配置
+
+默认工程使用 `schemaVersion: 2` 和 `skyline` 2.0.0。经典模板版本仍为 1.0.0。旧版 v1 工程继续走 legacy。v2 工程的 installation 和可信应用的 erb.installation 同时存在时必须一致。[安装策略](NSIS.md)定义 mode、scope、script、allowDowngrade 和 rollback。
+
+在业务 `package.json` 的 `erb.build.delivery` 选择 offline、fixed、latest 或 all，CLI 对应 `--offline`、`--online fixed`、`--online latest`、`--all-installers`，仅作用于 Windows NSIS。在线地址与签名见[分发手册](Online.md)。

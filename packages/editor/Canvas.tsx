@@ -176,7 +176,7 @@ export function Canvas({ e }: { e: Editor }) {
                   if (!e.ids.includes(l.id) || ev.shiftKey) e.choose(l.id, ev.shiftKey)
                 }}
               >
-                <LayerView layer={l} project={p} />
+                <LayerView layer={l} project={p} state={e.ids.includes(l.id) ? e.previewState : undefined} />
               </div>
             ))}
         </div>

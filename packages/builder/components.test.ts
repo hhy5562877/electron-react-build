@@ -14,6 +14,8 @@ test('可选组件不允许任意命令、路径、可执行文件或过量清�
     { file: 'optional/x.js' },
     { id: 'a b' },
     { id: 'aux' },
+    { id: 'hwnd' },
+    { id: 'autolaunch' },
     { label: 'a\nb' },
     { command: 'run' },
   ]) {
@@ -35,6 +37,9 @@ test('可选组件校验内容，生成独立清单和 NSIS 数据文件', async
     assert.equal(await readFile(join(dir, 'samples.json'), 'utf8'), '[]')
     const code = await readFile(files.include, 'utf8')
     assert.ok(code.includes('erb-samples'))
+    assert.ok(code.includes('!define ERB_COMPONENT_HIVE SHELL_CONTEXT'))
+    assert.ok(code.includes('!define ERB_COMPONENT_HIVE HKCU'))
+    assert.ok(code.includes('!macro erbRecordChoices'))
     assert.ok(!code.includes(entry.label))
     assert.deepEqual(JSON.parse(await readFile(files.manifest, 'utf8')), [
       { id: entry.id, label: entry.label, selected: true },

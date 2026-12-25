@@ -30,10 +30,10 @@ import {
   SquareCheck,
   Star,
 } from 'lucide-react'
-import { names, templateNames, applyTemplate, createProject } from '../templates/index.ts'
-import { templates, controls } from '../plugin-sdk/index.ts'
+import { names } from '../templates/index.ts'
+import { controls } from '../plugin-sdk/index.ts'
 import { uid } from '../schema/index.ts'
-import { LayerView, position } from '../components/index.tsx'
+import { TemplateLibrary } from './TemplateLibrary.tsx'
 import type { Editor } from './useEditor.ts'
 const icons: Record<string, typeof Box> = {
   welcome: PanelTop,
@@ -42,6 +42,12 @@ const icons: Record<string, typeof Box> = {
   progress: Loader,
   success: CircleCheck,
   error: TriangleAlert,
+  upgrade: Settings2,
+  uninstall: Trash2,
+  uninstalling: Loader,
+  uninstalled: CircleCheck,
+  download: Loader,
+  recovery: TriangleAlert,
   logo: Box,
   art: Image,
   text: Type,
@@ -246,66 +252,10 @@ export function Left({ e }: { e: Editor }) {
               <LayoutPanelTop />
               安装模板
             </h4>
-            {[...templates.keys()].map((k) => (
-              <Template
-                key={k}
-                id={k}
-                choose={() => {
-                  e.replace(applyTemplate(k, p))
-                  show(0)
-                }}
-              />
-            ))}
+            <TemplateLibrary e={e} done={() => show(0)} />
           </section>
         )}
       </div>
     </aside>
-  )
-}
-function Template({ id, choose }: { id: string; choose: () => void }) {
-  const sample = createProject(id),
-    [confirm, set] = useState(false)
-  return (
-    <div className="preset">
-      <div
-        className="preset-action"
-        role="button"
-        tabIndex={0}
-        onKeyDown={(ev) => {
-          if (ev.key === 'Enter' || ev.key === ' ') set(!confirm)
-        }}
-        onClick={() => set(!confirm)}
-      >
-        <div
-          className="mini"
-          aria-hidden="true"
-          ref={(element) => {
-            if (element) element.inert = true
-          }}
-        >
-          <div
-            style={{
-              width: sample.width,
-              height: sample.height,
-              transform: 'scale(' + 188 / sample.width + ')',
-              transformOrigin: '0 0',
-            }}
-          >
-            {sample.pages[0].layers.map((l) => (
-              <div key={l.id} style={position(l)}>
-                <LayerView layer={l} project={sample} />
-              </div>
-            ))}
-          </div>
-        </div>
-        <span>{templateNames[id] ?? id}</span>
-        <small>v{sample.templateVersion}</small>
-      </div>
-      {confirm && (
-        <button className="solid" onClick={choose}>
-          替换页面与流程
-        </button>
-      )}
-    </div>
   )
 }

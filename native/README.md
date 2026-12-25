@@ -12,7 +12,7 @@ Windows 10 1703 或以上的 x64 系统，需要 Node.js、Visual Studio C++ x64
 node native/pack.mjs --html ui.html --installer app-nsis.exe --out app-Setup.exe --app-id com.example.app --exe app.exe --width 720 --height 460
 ```
 
-- 仅接收可信构建产物。HTML 为 UTF-8 单文件，资源内联，最大 32 MiB。内包上限 1 GiB，使用当前用户安装，建议关闭安装完成后自动启动。
+- 仅接收可信构建产物。HTML 为 UTF-8 单文件，资源内联，最大 32 MiB。内包上限 1 GiB，默认当前用户安装。全机模式只提升验证过的 NSIS 内包，路径固定在 64 位 Program Files 目录。
 - `--app-id` 必须与内包一致。已配置 `nsis.guid` 时通过 `--guid` 传入同一个 UUID。已安装位置从 HKCU 的 InstallLocation 读取。
 - `--exe` 是实际主程序文件名。默认路径为 `%LOCALAPPDATA%\Programs\<去掉扩展名的程序名>`，可通过 `--product-dir` 指定文件夹名，`--icon` 接受 ICO。尺寸默认为 720 × 460，单边允许 240 至 2400。
 - 缺少 WebView2、初始化或首次导航失败、20 秒内未完成页面握手时，进入 NSIS 原生向导。可用 `--native` 强制进入向导。WebView2 运行时和 Electron 都无需在安装过程中下载。WebView2 配置目录保存在 `%LOCALAPPDATA%\InstallerWebView\<GUID>`。
@@ -34,7 +34,7 @@ node native/pack.mjs --html ui.html --installer app-nsis.exe --out app-Setup.exe
 
 最多支持 8 项，每项一个文件，单文件上限 8 MiB。ID 最长 24 位，以小写字母开头，仅使用小写字母、数字、下划线或短横线。文件名限英文字母、数字、下划线、短横线，扩展名支持 json、txt、csv、png、jpg、webp。JSON 和文本使用 UTF-8，图片检查文件头。构建器拒绝命令、可执行文件、越界路径及链接。自定义 `build.files` 时请排除 `optional/**`，避免将源文件重复放入 app.asar。与自定义 NSIS include 或 script 互斥。
 
-Windows 构建器生成 NSIS include 和供宿主读取的清单。选中数据安装到 `resources/erb-components/<id>.<扩展名>`。用户选择随 HKCU 安装记录保存，升级时继承，卸载时清除。新安装的原生回退向导使用配置默认值。此能力只分发静态数据，不执行脚本或第三方运行库安装器。
+Windows 构建器生成 NSIS include 和供宿主读取的清单。选中数据安装到 `resources/erb-components/<id>.<扩展名>`。用户选择随 HKCU 或 HKLM 安装记录保存，升级时继承，卸载时清除。新安装的原生回退向导使用配置默认值。此能力只分发静态数据，不执行脚本或第三方运行库安装器。
 
 ## 页面通信
 
@@ -44,16 +44,18 @@ Windows 构建器生成 NSIS include 和供宿主读取的清单。选中数据�
 
 | 指令 | 行为 |
 | --- | --- |
-| `ready`、`check` | 获取当前状态与可用磁盘容量 |
+| `ready`、`#1\|check` | 获取当前状态，按安装内容和临时文件所需空间检查容量，等待 `checked` 或 `error` |
 | `browse` | 打开系统文件夹选择器，自动附加产品子目录 |
 | `install`、`install-no-desktop` | 运行内包，后者关闭桌面快捷方式。创建能力取决于内包配置 |
 | `install:samples`、`install-no-desktop:samples` | 冒号后传入逗号分隔的组件 ID，留空表示取消全部，省略冒号表示继承已有选择或默认值 |
 | `launch` | 仅在安装成功后启动指定程序并退出 |
 | `close`、`minimize`、`drag` | 窗口控制。安装执行期间禁止关闭 |
 
-事件的 `data` 为对象，含 `type: "state"`、`phase`、`path`、`installed`、`freeMB`、`error`、`code`。阶段可为 `ready`、`checking`、`installing`、`success`、`error`。磁盘单位为 MiB，错误码为字符串。宿主报告执行阶段和进程结果，无逐文件解压百分比。
+新页面使用递增操作号，例如 `#2|1|install:samples`。开机启动标志 1 为开启，0 为关闭。页面只接受当前操作号的结果。用户范围的卸载确认页可发送 `remove` 或 `remove-cache`，关闭即取消，全机卸载使用原生确认。
 
-状态同时包含 `components` 数组，每项由 `id`、`label` 和布尔值 `selected` 组成。未配置组件时返回空数组。
+事件的 `data` 为对象，含 `type: "state"`、`phase`、`path`、`installed`、`freeMB`、`error`、`code`。阶段可为 `ready`、`checking`、`checked`、`installing`、`success`、`error`。磁盘单位为 MiB，错误码为字符串。宿主报告执行阶段和进程结果，无逐文件解压百分比。
+
+事件还带有 `operation`、`stage`、`requiredMB`、`installedVersion`、`recovering`、`uninstall` 和 `autoLaunch`。状态同时包含 `components` 数组，每项由 `id`、`label` 和布尔值 `selected` 组成。未配置组件时返回空数组。
 
 ## 验证
 

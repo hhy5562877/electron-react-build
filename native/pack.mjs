@@ -53,10 +53,14 @@ async function main() {
   const str = /** @type {const} */ ({ type: 'string' })
   const { values: args } = parseArgs({ options: {
     html: str, installer: str, out: str, 'app-id': str, exe: str, width: str, height: str,
-    'product-dir': str, guid: str, icon: str, components: str
+    'product-dir': str, guid: str, icon: str, components: str, required: str,
+    uninstall: {type:'boolean'}, machine:{type:'boolean'}, managed:{type:'boolean'}
   } })
   const html = source(args.html, '.html', 32 * 1024 ** 2)
-  const installer = source(args.installer, '.exe', 1024 ** 3)
+  if (args.uninstall && (args.installer || args.machine || !args.managed)) throw Error('卸载界面配置无效')
+  const installer = args.uninstall ? undefined : source(args.installer, '.exe', 1024 ** 3)
+  const required = args.required ?? '1'
+  if (!/^[1-9]\d{0,6}$/.test(required) || (args.machine && !args.managed)) throw Error('空间或安装范围无效')
   const appId = args['app-id'] ?? ''
   const exe = args.exe ?? ''
   const stem = exe.slice(0, -4)
@@ -71,23 +75,26 @@ async function main() {
     throw new Error('窗口尺寸须为 240 到 2400 之间的整数。')
   }
   if (!args.out || extname(args.out).toLowerCase() !== '.exe' ||
-    resolve(args.out).toLowerCase() === installer.toLowerCase()) throw new Error('输出须为独立的 EXE 文件。')
+    resolve(args.out).toLowerCase() === installer?.toLowerCase()) throw new Error('输出须为独立的 EXE 文件。')
   const output = resolve(args.out)
   mkdirSync(cache, { recursive: true })
   const dir = mkdtempSync(resolve(cache, 'build-'))
   try {
     const payload = resolve(dir, 'inner.exe')
-    copyFileSync(installer, payload)
-    checkExecutable(payload)
-    const hash = createHash('sha256')
-    for await (const chunk of createReadStream(payload)) hash.update(chunk)
-    const config = [guid, exe, folder, width, height, ...componentLines(args.components)].join('\n')
+    const resources = ['101 RCDATA "config.bin"', '102 RCDATA "ui.html"']
+    if (installer) {
+      copyFileSync(installer, payload)
+      checkExecutable(payload)
+      const hash = createHash('sha256')
+      for await (const chunk of createReadStream(payload)) hash.update(chunk)
+      writeFileSync(resolve(dir, 'hash.bin'), hash.digest())
+      resources.push('103 RCDATA "inner.exe"', '104 RCDATA "hash.bin"')
+    }
+    const config = [guid, exe, folder, width, height, required, Number(!!args.machine),
+      Number(!!args.managed), Number(!!args.uninstall), ...componentLines(args.components)].join('\n')
     writeFileSync(resolve(dir, 'config.bin'), config, 'utf16le')
-    writeFileSync(resolve(dir, 'hash.bin'), hash.digest())
     const page = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(html))
     writeFileSync(resolve(dir, 'ui.html'), page)
-    const resources = ['101 RCDATA "config.bin"', '102 RCDATA "ui.html"',
-      '103 RCDATA "inner.exe"', '104 RCDATA "hash.bin"']
     if (args.icon) {
       copyFileSync(source(args.icon, '.ico', 4 * 1024 ** 2), resolve(dir, 'icon.ico'))
       resources.push('1 ICON "icon.ico"')

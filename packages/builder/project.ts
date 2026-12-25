@@ -1,6 +1,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { resolveAssets } from './assets.ts'
+import { distributionSchema } from '../online/index.ts'
 import { z } from 'zod'
 import { parseProject, projectSchema, validateProject, type Project } from '../schema/index.ts'
 import { actions, controls } from '../plugin-sdk/index.ts'
@@ -10,6 +11,7 @@ import { componentConfig } from './components.ts'
 const compact = projectSchema
   .pick({
     schemaVersion: true,
+    installation: true,
     template: true,
     templateVersion: true,
     app: true,
@@ -31,6 +33,8 @@ export function expandProject(input: unknown): Project {
     throw new Error('安装模板版本不匹配，请先还原锁定版本或升级工程')
   return parseProject({
     ...base,
+    schemaVersion: config.schemaVersion,
+    ...(config.installation ? { installation: config.installation } : {}),
     app: config.app,
     brand: { ...base.brand, ...config.brand },
     features: { ...base.features, ...config.features },
@@ -66,9 +70,12 @@ export async function loadProject(file: string): Promise<Project> {
 }
 
 export const packageErb = componentConfig.extend({
+  installation: projectSchema.shape.installation,
+  distribution: distributionSchema.optional(),
   project: z.union([z.string().min(1).max(512), z.record(z.string(), z.unknown())]).optional(),
   build: z
     .strictObject({
+      delivery: z.enum(['offline', 'fixed', 'latest', 'all']).optional(),
       target: z.enum(['win', 'mac', 'linux']).optional(),
       arch: z.enum(['x64', 'arm64']).optional(),
       formats: z
@@ -110,7 +117,8 @@ export async function application(dir: string, project: Project) {
   const pkg = parsed.data
   if (pkg.build?.appId && pkg.build.appId !== project.app.appId)
     throw new Error('工程与应用已有 appId 不一致')
-  if (pkg.build?.nsis?.script) throw new Error('此版本不能合并自定义 NSIS 主脚本')
+  if (pkg.build?.nsis?.script)
+    throw new Error('请改用 erb.installation.script 指定自定义主脚本，避免跳过卸载器签名')
   if (pkg.version !== project.app.version) throw new Error('工程版本与应用 package.json 版本不一致')
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(project.app.appId)) throw new Error('appId 与安装宿主不兼容')
   if (!/^[\p{L}\p{N}._ -]{1,80}$/u.test(project.app.name) || project.app.name.trim() !== project.app.name)
@@ -126,5 +134,23 @@ export async function application(dir: string, project: Project) {
   const components = pkg.erb?.components ?? []
   if (components.length && pkg.build?.nsis?.include)
     throw new Error('可选组件不能与业务 NSIS include 同时启用')
-  return { projectDir, name: pkg.name, main: local, electron, components, customFiles: !!pkg.build?.files }
+  if (
+    pkg.erb?.installation &&
+    project.installation &&
+    JSON.stringify(pkg.erb.installation) !== JSON.stringify(project.installation)
+  )
+    throw Error('工程和 package.json 的安装策略冲突')
+  const effective = pkg.erb?.installation || project.installation
+  if (pkg.build?.nsis?.include && (effective ? effective.mode !== 'legacy' : project.schemaVersion === 2))
+    throw Error('托管安装请将业务 include 合并到导出的自定义脚本')
+  return {
+    projectDir,
+    installation: effective,
+    distribution: pkg.erb?.distribution,
+    name: pkg.name,
+    main: local,
+    electron,
+    components,
+    customFiles: !!pkg.build?.files,
+  }
 }

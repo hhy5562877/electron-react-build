@@ -37,7 +37,7 @@ await cp(runtime, destination, {
 await rename(join(destination, 'electron.exe'), join(destination, 'ERB Studio.exe'))
 await mkdir(app, { recursive: true })
 await writeFile(join(app, 'package.json'), JSON.stringify(metadata, null, 2) + '\n')
-for (const file of ['index.html', 'main.cjs', 'preload.cjs', 'assets']) {
+for (const file of ['index.html', 'main.cjs', 'preload.cjs', 'assets', 'nsis']) {
   await cp(join(root, 'dist', file), join(app, file), { recursive: true })
 }
 const launcher = [

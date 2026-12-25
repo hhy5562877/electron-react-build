@@ -23,6 +23,12 @@ struct Product {
     wstring guid, exe, folder;
     std::vector<Component> components;
     int width{}, height{};
+    unsigned requiredMB{};
+    bool machine{}, managed{}, uninstall{};
+    HKEY hive() const { return machine ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER; }
+    wstring setting(const wstring& key) const;
+    wstring recoveryPath() const;
+    bool enoughSpace(const wstring& path) const;
     bool load();
     wstring existing() const;
     wstring destination() const;
@@ -36,6 +42,6 @@ ULONGLONG freeMB(const wstring& path);
 wstring chooseFolder(HWND parent, const Product& product);
 wstring localData();
 bool arguments(const Product& product, wstring& flags, bool& direct);
-DWORD install(const wstring& flags);
+DWORD install(const wstring& flags, bool machine);
 bool launch(const wstring& path, const Product& product);
 }

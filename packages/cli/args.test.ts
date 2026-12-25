@@ -112,6 +112,22 @@ function runJson(args: string[], status: number) {
   return response
 }
 
+test('分发参数互斥，模板和脚本子命令限制输入', () => {
+  assert.equal(parseCommand(['--online', 'fixed']).build.delivery, 'fixed')
+  assert.equal(parseCommand(['--online', 'latest']).build.delivery, 'latest')
+  assert.equal(parseCommand(['--all-installers']).build.delivery, 'all')
+  assert.equal(parseCommand(['--offline']).build.delivery, 'offline')
+  for (const args of [
+    ['--online', 'x'],
+    ['--offline', '--online', 'latest'],
+    ['--online', 'fixed', '--all-installers'],
+    ['nsis', 'validate', '-o', 'test'],
+    ['templates', 'preview'],
+    ['templates', 'list', 'xxx'],
+  ])
+    assert.throws(() => parseCommand(args))
+})
+
 test('真实 CLI 在帮助、重复参数和未知参数情况下均只输出一个 JSON 响应', () => {
   assert.equal(runJson(['--help'], 0).data.help, help)
   for (const options of [['--win', '-w'], ['--not-recognized']]) {

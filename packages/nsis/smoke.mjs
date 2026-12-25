@@ -1,0 +1,284 @@
+// @ts-check
+import { strict as assert } from 'node:assert'
+import { randomUUID } from 'node:crypto'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { fileURLToPath } from 'node:url'
+import { mkdir, mkdtemp, realpath, writeFile, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { Arch, Platform, build } from 'electron-builder'
+import { createWindowsPackager, resolveNsis, stageNsis, exportNsis } from './index.ts'
+import { stageComponents, readComponents } from '../builder/components.ts'
+
+if (process.platform !== 'win32') throw Error('仅支持 Windows 测试')
+const work = await realpath(await mkdtemp(join(tmpdir(), 'erb-nsis-')))
+const guid = randomUUID()
+const name = 'erb-check-' + guid.slice(0, 12)
+const target = join(work, '中文 目录', name)
+const app = join(target, name + '.exe')
+const uninstaller = join(target, 'Uninstall ' + name + '.exe')
+const reg = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/reg.exe')
+const key = 'HKCU\\Software\\' + guid
+const transaction = 'HKCU\\Software\\ERB\\Transactions\\' + guid
+const arp = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + guid
+
+/** @param {string} key @param {string} field */
+function value(key, field) {
+  const result = spawnSync(reg, ['query', key, '/v', field, '/reg:64'], {
+    windowsHide: true,
+    encoding: 'utf8',
+    timeout: 10000,
+  })
+  assert.ifError(result.error)
+  if (result.status === 1) return ''
+  assert.equal(result.status, 0)
+  return result.stdout.split('REG_SZ').at(-1)?.trim() ?? ''
+}
+
+/** @param {string} dir @param {'failure'|'interrupt'|'native'} fixture */
+async function instrument(dir, fixture) {
+  await exportNsis(dir)
+  const section = join(dir, 'install.nsh')
+  let source = await readFile(section, 'utf8')
+  if (fixture === 'failure') {
+    source = source.replace('Call erbRegister', 'Call erbRegister\n  SetErrors')
+  } else if (fixture === 'interrupt') {
+    for (const [stage, statement] of [
+      ['staging', 'Call erbBegin'],
+      ['between', 'Rename "$erbDestination" "$erbBackup"'],
+      ['switched', 'Rename "$erbStage" "$erbDestination"'],
+      ['registered', 'Call erbRegister'],
+    ]) {
+      assert.ok(source.includes(statement))
+      source = source.replace(
+        statement,
+        [
+          statement,
+          '${StdUtils.GetParameter} $9 "pause" ""',
+          '${If} $9 == "' + stage + '"',
+          '  WriteRegStr HKCU "${ERB_TX}" Checkpoint "' + stage + '"',
+          '  Sleep 20000',
+          '${EndIf}',
+        ].join('\n'),
+      )
+    }
+  } else {
+    const main = join(dir, 'installer.nsi')
+    const script = await readFile(main, 'utf8')
+    await writeFile(
+      main,
+      script
+        .replace(
+          '!insertmacro MUI_PAGE_DIRECTORY',
+          '!define MUI_PAGE_CUSTOMFUNCTION_SHOW SmokeNext\n!insertmacro MUI_PAGE_DIRECTORY',
+        )
+        .replace(
+          '!insertmacro MUI_PAGE_FINISH',
+          '!define MUI_PAGE_CUSTOMFUNCTION_SHOW SmokeNext\n!insertmacro MUI_PAGE_FINISH',
+        ),
+    )
+    source += [
+      '',
+      'Function SmokeNext',
+      '  WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" SmokeNative "1"',
+      "  System::Call 'user32::PostMessageW(p $HWNDPARENT, i 273, p 1, p 0)'",
+      'FunctionEnd',
+      '',
+    ].join('\n')
+  }
+  await writeFile(section, source)
+}
+
+/** @param {string} version @param {'user'|'machine'} [scope] @param {'failure'|'interrupt'|'native'} [fixture] */
+async function make(version, scope = 'user', fixture) {
+  const dir = join(work, version + scope)
+  const packed = join(dir, 'packed')
+  await mkdir(join(packed, 'resources/erb'), { recursive: true })
+  await mkdir(join(dir, 'optional'))
+  await writeFile(join(packed, name + '.exe'), version)
+  await writeFile(join(packed, 'resources/erb/meta.json'), '{}')
+  await writeFile(join(dir, 'optional/samples.txt'), version)
+  await writeFile(
+    join(dir, 'package.json'),
+    JSON.stringify({
+      name,
+      version,
+      description: 'ERB smoke test',
+      author: 'HHY',
+      main: 'index.js',
+    }),
+  )
+  if (fixture) await instrument(join(dir, 'scripts'), fixture)
+  const plan = await resolveNsis(
+    /** @type {import('../schema/index.ts').Project} */ ({
+      installation: {
+        mode: fixture ? 'custom' : 'managed',
+        scope,
+        rollback: true,
+        allowDowngrade: false,
+        script: fixture ? 'scripts/installer.nsi' : undefined,
+      },
+      app: { version },
+      features: { autoLaunch: false },
+    }),
+    dir,
+  )
+  const components = await stageComponents(
+    dir,
+    await readComponents(dir, [
+      { id: 'samples', label: 'Test', file: 'optional/samples.txt', selected: false },
+    ]),
+  )
+  const include = await stageNsis(plan, dir, components?.include, join(packed, name + '.exe'))
+  await build({
+    projectDir: dir,
+    publish: 'never',
+    prepackaged: packed,
+    targets: Platform.WINDOWS.createTarget('nsis', Arch.x64),
+    platformPackagerFactory: (info) => createWindowsPackager(info, plan),
+    config: {
+      appId: 'org.example.' + name,
+      electronVersion: '45.6.1',
+      productName: name,
+      directories: { output: join(dir, 'out') },
+      nsis: {
+        include,
+        guid,
+        oneClick: false,
+        perMachine: scope === 'machine',
+        allowToChangeInstallationDirectory: scope !== 'machine',
+        artifactName: 'test.exe',
+        runAfterFinish: false,
+        createDesktopShortcut: scope === 'machine',
+        createStartMenuShortcut: scope === 'machine',
+      },
+    },
+  })
+  return join(dir, 'out/test.exe')
+}
+
+/** @param {string} path @param {string[]} args @param {number} [code] */
+function execute(path, args, code = 0) {
+  const result = spawnSync(path, args.includes('--native') ? args : ['/S', ...args], {
+    cwd: work,
+    windowsHide: true,
+    windowsVerbatimArguments: true,
+    timeout: 30000,
+  })
+  assert.ifError(result.error)
+  assert.equal(result.status, code, path + ' returned ' + result.status)
+}
+
+/** @param {string} installer @param {string} stage @param {string[]} extra */
+async function interrupt(installer, stage, extra) {
+  const temp = await mkdtemp(join(work, 'crash-'))
+  const child = spawn(installer, ['/S', '--pause=' + stage, ...extra], {
+    cwd: work,
+    windowsHide: true,
+    windowsVerbatimArguments: true,
+    env: { ...process.env, TEMP: temp, TMP: temp },
+  })
+  const closed = once(child, 'close')
+  try {
+    for (let i = 0; i < 120 && child.exitCode === null; i++) {
+      if (value(transaction, 'Checkpoint') === stage) return
+      await sleep(50)
+    }
+    assert.fail('未到达中断点 ' + stage)
+  } finally {
+    if (child.exitCode === null) child.kill()
+    await closed
+  }
+}
+
+/** @param {string} installer */
+async function nativeWizard(installer) {
+  const out = join(work, 'Setup.exe')
+  const html = join(work, 'empty.html')
+  await writeFile(html, '<!doctype html><title>Test</title>')
+  const pack = fileURLToPath(new URL('../../native/pack.mjs', import.meta.url))
+  const result = spawnSync(
+    process.execPath,
+    [
+      pack,
+      '--managed',
+      '--guid',
+      guid,
+      '--app-id',
+      'org.example.' + name,
+      '--exe',
+      name + '.exe',
+      '--html',
+      html,
+      '--installer',
+      installer,
+      '--out',
+      out,
+    ],
+    { cwd: work, timeout: 90000, windowsHide: true, encoding: 'utf8' },
+  )
+  assert.ifError(result.error)
+  assert.equal(result.status, 0, result.stderr)
+  execute(out, ['--native'])
+  assert.equal(value(key, 'SmokeNative'), '1')
+  assert.equal(await readFile(app, 'utf8'), '1.0.4')
+  console.info('Setup.exe --native 原生向导升级通过')
+}
+
+try {
+  const first = await make('1.0.0')
+  const second = await make('1.0.1')
+  const broken = await make('1.0.2', 'user', 'failure')
+  const paused = await make('1.0.3', 'user', 'interrupt')
+  const wizard = await make('1.0.4', 'user', 'native')
+  await make('1.0.0', 'machine')
+  assert.equal(value(key, 'InstallLocation'), '')
+  assert.equal(value(arp, 'DisplayVersion'), '')
+  const occupied = join(work, 'occupied')
+  await mkdir(occupied)
+  await writeFile(join(occupied, 'preserve.txt'), 'untouched')
+  execute(first, ['/D=' + occupied], 183)
+  assert.equal(await readFile(join(occupied, 'preserve.txt'), 'utf8'), 'untouched')
+  execute(first, ['--erb-samples=2', '/D=' + target], 87)
+  await interrupt(paused, 'staging', ['/D=' + target])
+  execute(first, ['--erb-samples=1'])
+  assert.equal(await readFile(app, 'utf8'), '1.0.0')
+  assert.equal(value(key, 'ERB_samples'), '1')
+  execute(second, ['--updated'])
+  execute(first, [], 1638)
+  execute(broken, ['--erb-samples=0'], 1603)
+  assert.equal(value(arp, 'DisplayVersion'), '1.0.1')
+  assert.equal(value(key, 'ERB_Version'), '1.0.1')
+  assert.equal(value(key, 'ERB_samples'), '1')
+  assert.equal(await readFile(app, 'utf8'), '1.0.1')
+  assert.equal(await readFile(join(target, 'resources/erb-components/samples.txt'), 'utf8'), '1.0.1')
+  for (const stage of ['staging', 'between', 'switched', 'registered']) {
+    await interrupt(paused, stage, ['--erb-samples=0'])
+    if (stage === 'between') await assert.rejects(realpath(app))
+    if (stage === 'registered') assert.equal(value(key, 'ERB_Version'), '1.0.3')
+    execute(first, [], 1638)
+    assert.equal(value(transaction, 'Phase'), '')
+    assert.equal(value(key, 'ERB_Version'), '1.0.1')
+    assert.equal(value(key, 'ERB_samples'), '1')
+    assert.equal(await readFile(app, 'utf8'), '1.0.1')
+    await assert.rejects(realpath(target + '.erb-new'))
+    await assert.rejects(realpath(target + '.erb-old'))
+    console.info('已恢复升级中断点 ' + stage)
+  }
+  await nativeWizard(wizard)
+} finally {
+  if (value(key, 'InstallLocation')) {
+    assert.equal(value(transaction, 'Phase'), '', '安装事务仍处于 ' + value(transaction, 'Phase'))
+    assert.equal(await realpath(uninstaller), uninstaller)
+    execute(uninstaller, ['/currentuser'])
+    for (let i = 0; i < 80 && value(key, 'InstallLocation'); i++) await sleep(250)
+    assert.equal(value(key, 'InstallLocation'), '')
+    assert.equal(value(arp, 'DisplayVersion'), '')
+    await assert.rejects(realpath(app))
+  }
+  assert.equal(await realpath(work), work)
+  await rm(work, { recursive: true, force: true, maxRetries: 4 })
+}
+console.info('NSIS 安装、升级、降级拦截、注册失败回滚、卸载和全机编译验证通过')

@@ -10,6 +10,7 @@ import {
 } from 'electron-builder'
 import type { Target, TargetPlan } from './targets.ts'
 import { inside } from './output.ts'
+import { createWindowsPackager, type NsisPlan } from '../nsis/index.ts'
 
 const platforms = { win: Platform.WINDOWS, linux: Platform.LINUX, mac: Platform.MAC }
 const packagers = { win: WinPackager, linux: LinuxPackager, mac: MacPackager }
@@ -56,6 +57,8 @@ export async function packageApplication(
   config: Configuration,
   sdk: string,
   optional: boolean,
+  nsis?: NsisPlan,
+  prepare?: (signer: WinPackager) => Promise<void>,
 ) {
   const { target, arch, formats, outputDir } = plan
   let signer: WinPackager | undefined
@@ -69,8 +72,12 @@ export async function packageApplication(
       addInstallerResources(info.config, target, sdk, optional)
       info.onAfterPack(async (context) => {
         appOutDir = context.appOutDir
-        if (target === 'win') signer = context.packager as WinPackager
+        if (target === 'win') {
+          signer = context.packager as WinPackager
+          await prepare?.(signer)
+        }
       })
+      if (target === 'win') return createWindowsPackager(info, nsis)
       return new packagers[target](info)
     },
   })

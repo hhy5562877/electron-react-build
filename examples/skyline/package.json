@@ -1,0 +1,25 @@
+{
+  "name": "erb-skyline",
+  "version": "1.0.0",
+  "description": "ERB 云境安装示例",
+  "main": "main.cjs",
+  "author": "HHY",
+  "private": true,
+  "devDependencies": {
+    "electron": "45.6.1"
+  },
+  "erb": {
+    "distribution": {
+      "testOnly": true,
+      "baseUrl": "http://127.0.0.1:17892/"
+    }
+  },
+  "build": {
+    "npmRebuild": false,
+    "files": [
+      "main.cjs",
+      "index.html",
+      "!**/node_modules/**/*"
+    ]
+  }
+}

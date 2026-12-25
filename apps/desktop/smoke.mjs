@@ -1,5 +1,5 @@
 import { _electron as electron } from 'playwright'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -46,6 +46,58 @@ try {
     assert.equal(await page.evaluate((p) => window.studio.build(p, 'win'), initial), null)
   }
   page.setDefaultTimeout(6_000)
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+  }, scratch)
+  await page.getByTitle('安装策略', { exact: true }).click()
+  await page.getByRole('button', { name: 'NSIS 脚本' }).click()
+  await page.getByRole('button', { name: '导出全部脚本' }).click()
+  await page.getByText(/已导出至/).waitFor()
+  const script = await readFile(join(scratch, 'installer.nsi'), 'utf8')
+  for (const name of ['installer.nsi', 'guards.nsh', 'transaction.nsh', 'install.nsh', 'uninstall.nsh']) {
+    assert.deepEqual(
+      await readFile(join(scratch, name)),
+      await readFile(resolve('packages', 'nsis', 'templates', name)),
+    )
+  }
+  await assert.rejects(
+    page.evaluate(() => window.installation.exportNsis()),
+    /导出失败/,
+  )
+  await page.locator('.script-controls input').setInputFiles({
+    name: 'change.nsi',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('; custom\n' + script),
+  })
+  await page.locator('.nsis-source .added').filter({ hasText: 'custom' }).waitFor()
+  await page.getByRole('button', { name: '安装与升级' }).click()
+  await page.getByLabel('脚本模式').selectOption('managed')
+  await page.getByRole('button', { name: '保存策略' }).click()
+  await app.evaluate(
+    ({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+    },
+    resolve('examples', 'office'),
+  )
+  if (process.platform === 'win32') {
+    await assert.rejects(
+      page.evaluate((p) => window.installation.preflight(p, 'win', 'bogus'), initial),
+      /不支持的分发方式/,
+    )
+    await assert.rejects(
+      page.evaluate(() => window.installation.preflight({}, 'win', 'offline')),
+      /工程校验失败/,
+    )
+    await page.getByRole('button', { name: '构建', exact: true }).click()
+    await page.getByRole('button', { name: '选择目录并预检' }).click()
+    await page.getByRole('button', { name: '确认构建' }).waitFor({ timeout: 30000 })
+    await page.getByRole('button', { name: '关闭', exact: true }).last().click()
+    await assert.rejects(
+      page.evaluate(() => window.installation.build('unknown')),
+      /预检已失效/,
+    )
+  }
+  console.log('安装策略、NSIS 预览、差异、导出与预检通过')
   await page.getByRole('button', { name: '流程', exact: true }).click()
   await page.locator('.react-flow__node[data-id=check]').click()
   await page.locator('.wf-port-next select').selectOption('')

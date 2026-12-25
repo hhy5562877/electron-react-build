@@ -18,11 +18,18 @@ import {
   AlignStartHorizontal,
   AlignEndHorizontal,
   AlignCenterHorizontal,
+  AlignHorizontalSpaceAround,
+  AlignVerticalSpaceAround,
+  Paintbrush,
+  ClipboardPaste,
 } from 'lucide-react'
 import type { Editor } from './useEditor.ts'
 import { type Layer, type Project } from '../schema/index.ts'
 import { controls } from '../plugin-sdk/index.ts'
 import { names } from '../templates/index.ts'
+import { copyAppearance } from '../templates/reuse.ts'
+import { distribute } from './arrange.ts'
+import { designIds, designs } from '../templates/catalog.ts'
 export function Asset({
   name,
   accept = 'image/png,image/jpeg,image/webp',
@@ -207,6 +214,7 @@ function PageSettings({ e }: { e: Editor }) {
 }
 export function Inspector({ e }: { e: Editor }) {
   const [interaction, tab] = useState(false)
+  const [style, copy] = useState<ReturnType<typeof copyAppearance>>()
   const { p, active: l, patch } = e
   const property = (k: string, v: string) => patch({ prop: { ...l!.prop, [k]: v } })
   const field = (
@@ -229,7 +237,9 @@ export function Inspector({ e }: { e: Editor }) {
       total = i < 3 ? p.width : p.height
     e.setLayers(
       e.page.layers.map((a) =>
-        e.ids.includes(a.id) ? { ...a, [axis]: Math.round(((total - a[dim]) * (i % 3)) / 2) } : a,
+        !a.locked && e.ids.includes(a.id)
+          ? { ...a, [axis]: Math.round(((total - a[dim]) * (i % 3)) / 2) }
+          : a,
       ),
     )
   }
@@ -282,6 +292,14 @@ export function Inspector({ e }: { e: Editor }) {
                   <Options label="退场动画" value={l.exit} list={animations} on={(exit) => patch({ exit })} />
                   {tint('hover', '悬停')}
                   {tint('press', '按下')}
+                  {l.type === 'button' && (
+                    <Options
+                      label="状态预览"
+                      value={e.previewState}
+                      list={{ normal: '默认', hover: '悬停', press: '按下', disabled: '禁用' }}
+                      on={e.preview}
+                    />
+                  )}
                   <label className="setting">
                     禁用
                     <input
@@ -319,6 +337,71 @@ export function Inspector({ e }: { e: Editor }) {
                       </button>
                     ))}
                   </div>
+                  <div className="align">
+                    <button
+                      title="水平等间距"
+                      disabled={e.selected.filter((a) => !a.locked).length < 3}
+                      onClick={() => e.setLayers(distribute(e.page.layers, e.ids, 'x'))}
+                    >
+                      <AlignHorizontalSpaceAround />
+                    </button>
+                    <button
+                      title="垂直等间距"
+                      disabled={e.selected.filter((a) => !a.locked).length < 3}
+                      onClick={() => e.setLayers(distribute(e.page.layers, e.ids, 'y'))}
+                    >
+                      <AlignVerticalSpaceAround />
+                    </button>
+                    <button
+                      title="复制样式"
+                      onClick={() => {
+                        copy(copyAppearance(l))
+                        e.say('已复制样式')
+                      }}
+                    >
+                      <Paintbrush />
+                    </button>
+                    <button
+                      title="粘贴样式"
+                      disabled={!style}
+                      onClick={() =>
+                        style &&
+                        patch(
+                          style,
+                          e.selected.filter((a) => !a.locked).map((a) => a.id),
+                        )
+                      }
+                    >
+                      <ClipboardPaste />
+                    </button>
+                  </div>
+                  {e.selected.length === 1 && l.type === 'art' && (
+                    <Options
+                      label="背景场景"
+                      value={l.prop.scene ?? ''}
+                      list={{
+                        '': '跟随模板',
+                        ...Object.fromEntries(designIds.map((id) => [id, designs[id][0]])),
+                      }}
+                      on={(value) => property('scene', value)}
+                    />
+                  )}
+                  {e.selected.length === 1 && l.type === 'progress' && (
+                    <Options
+                      label="进度样式"
+                      value={l.prop.variant ?? 'solid'}
+                      list={{ solid: '标准', wave: '波浪' }}
+                      on={(value) => property('variant', value)}
+                    />
+                  )}
+                  {e.selected.length === 1 && l.type === 'button' && (
+                    <Options
+                      label="按钮样式"
+                      value={l.prop.variant ?? 'solid'}
+                      list={{ solid: '标准', outline: '描边', pill: '胶囊' }}
+                      on={(value) => property('variant', value)}
+                    />
+                  )}
                   <div className="pair">
                     {field('x', 'X')}
                     {field('y', 'Y')}

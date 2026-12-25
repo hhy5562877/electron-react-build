@@ -25,7 +25,8 @@ try {
         window.commands.push(cmd)
         const data = {
           type: 'state',
-          phase: cmd.startsWith('install') ? 'success' : 'ready',
+          operation: Number(cmd.match(/^#(\d+)/)?.[1] ?? 0),
+          phase: cmd.includes('install') ? 'success' : cmd.endsWith('check') ? 'checked' : 'ready',
           path: 'D:/Example',
           freeMB: 4096,
           components: [{ id: 'samples', label: '示例文件', selected: true }],
@@ -51,8 +52,8 @@ try {
       await page.getByText('立即体验').click()
       assert.deepEqual(await page.evaluate(() => window.commands), [
         'ready',
-        'check',
-        'install-no-desktop:',
+        '#1|check',
+        '#2|0|install-no-desktop:',
         'launch',
       ])
     } else {

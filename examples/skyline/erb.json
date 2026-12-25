@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 2,
+  "template": "skyline",
+  "templateVersion": "2.0.0",
+  "app": {
+    "name": "云境示例",
+    "appId": "com.example.erb.skyline",
+    "versionSource": "package.json"
+  },
+  "installation": { "mode": "managed", "scope": "user", "rollback": true, "allowDowngrade": false },
+  "features": { "license": "" }
+}

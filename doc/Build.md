@@ -16,7 +16,7 @@ pnpm erb build --project examples/video/erb.json --win
 pnpm erb build --project examples/office/erb.json --win
 ```
 
-- `init --template modern --project my-app/erb.json` 在有版本号的应用中初始化跟随版本的精简配置，指定 `.erb` 可写出完整快照。两种方式都拒绝覆盖。另有 minimal、enterprise、creative、professional。
+- `init --template modern --project my-app/erb.json` 在有版本号的应用中初始化跟随版本的精简配置，指定 `.erb` 可写出完整快照。两种方式都拒绝覆盖。默认使用 skyline。运行 `erb templates list` 获取完整模板目录。
 - `preview` 在工程旁生成 `.erb-build/preview.html`。用浏览器打开本地文件即可演练流程，不会安装应用。
 - `build` 默认使用工程所在目录为 Electron 项目根。若设计工程单独存放，使用 `--app-dir` 指向已完成前端和主进程编译的应用项目。支持 `--win`、`--mac`、`--linux` 三选一。
 - `build --dry-run` 在任意系统校验模板、组件、流程、包名、版本、应用入口和目标平台。它跳过原生工具链、签名验证和实际打包。构建结果最后一行为含 outputDir 和 artifacts 的 JSON。
@@ -55,7 +55,7 @@ pnpm erb build --project examples/office/erb.json --win
 
 业务目录需含 package.json，声明合法的 name、version、相对路径 main 及 electron 依赖。Windows 可执行名沿用 name。各产品分别固定 name、appId 和自定义 nsis.guid，升级前核对旧包身份。示例的 npmRebuild 和 node_modules 排除项仅适合无外部依赖的示例。实际业务请配置 build.files 仅收录运行所需资源，并保留业务依赖。
 
-Windows 可选数据文件在业务 package.json 的 `erb.components` 中声明。参考 [办公示例](../examples/office/package.json) 与 [宿主说明](../native/README.md)。构建器不允许替换 NSIS 主脚本，启用可选数据时也不能同时传入自定义 include。
+Windows 可选数据文件在业务 package.json 的 `erb.components` 中声明。参考 [办公示例](../examples/office/package.json) 与 [宿主说明](../native/README.md)。v2 可通过 [NSIS 主脚本](NSIS.md)接管。托管与自管模式通过导出的脚本集成业务逻辑。旧模式启用可选数据时不能同时传入自定义 include。
 
 ## 首次启动引导
 

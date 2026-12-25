@@ -1,6 +1,32 @@
-import { type Project, parseProject, uid } from '../schema/index.ts'
+import { type Layer, type Project, parseProject, uid } from '../schema/index.ts'
 import { validateWorkflow } from '../workflow/index.ts'
-export type Part = 'template' | 'library' | 'page' | 'flow'
+export type Part = 'template' | 'library' | 'page' | 'flow' | 'style'
+export function copyAppearance(layer: Layer) {
+  const { size, weight, radius, opacity, fill, color, hover, press, shadow } = layer
+  return { size, weight, radius, opacity, fill, color, hover, press, shadow }
+}
+function styleProject(source: Project, dest: Project) {
+  const samplePages = new Map(source.pages.map((page) => [page.id, page]))
+  dest.brand.primaryColor = source.brand.primaryColor
+  for (const page of dest.pages) {
+    const sample = samplePages.get(page.id)
+    if (!sample) continue
+    page.fill = sample.fill
+    const byId = new Map(sample.layers.map((layer) => [layer.id, layer]))
+    for (const layer of page.layers) {
+      const match = byId.get(layer.id)
+      if (!match || match.type !== layer.type) continue
+      Object.assign(layer, copyAppearance(match))
+      if (match.hover === undefined) delete layer.hover
+      if (match.press === undefined) delete layer.press
+      if (layer.type === 'art') layer.prop.scene = match.prop.scene ?? source.template
+      if (match.prop.variant) layer.prop.variant = match.prop.variant
+      else delete layer.prop.variant
+      if (layer.type === 'agreement') layer.prop.linkColor = match.prop.linkColor ?? 'primary'
+    }
+  }
+  return parseProject(dest)
+}
 export function changes(source: Project, dest: Project) {
   const byId = new Map(dest.pages.map((p) => [p.id, p]))
   const incoming = new Set(source.pages.map((p) => p.id))
@@ -13,6 +39,7 @@ export function changes(source: Project, dest: Project) {
 }
 export function reuse(source: Project, dest: Project, mode: Part, id?: string) {
   const out = structuredClone(dest)
+  if (mode === 'style') return styleProject(source, out)
   if (mode === 'page') {
     const page = source.pages.find((p) => p.id === id)
     if (!page) throw Error('请选择要复制的页面')

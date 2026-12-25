@@ -4,7 +4,11 @@ import { validateOutput } from '../builder/output.ts'
 
 export const help = `ERB · Electron 安装包设计与构建
 用法  erb [命令] [选项]
-  init      [--template modern]       在应用内创建工程，不覆盖已有文件
+  init      [--template skyline]      在应用内创建工程，不覆盖已有文件
+  templates list | preview <模板>      列出模板或生成预览
+  nsis export [-o installer]           导出可接管的完整脚本目录
+  nsis inspect | validate             查看或静态检查安装策略与脚本
+  doctor                              检查构建工具和运行环境
   studio                              打开可视化设计器
   validate                            校验工程和流程
   preview                             生成 .erb-build/preview.html
@@ -23,6 +27,7 @@ export const help = `ERB · Electron 安装包设计与构建
   --dir                               仅生成应用目录，不能与 --format 同时使用
   -o, --output <目录>                  应用内相对路径，默认 release/<平台>
   --dry-run                           预检配置，不写入构建产物
+  --offline | --online fixed | --online latest | --all-installers
   --publish never                     仅本地构建，不上传
 通用选项
   --json                              标准输出仅返回 JSON，日志写入标准错误
@@ -37,12 +42,30 @@ const str = { type: 'string' } as const
 const flag = { type: 'boolean' } as const
 const project = ['config', 'project', 'app-dir', 'projectDir']
 const commands = {
+  templates: [],
+  nsis: [...project, 'output'],
+  doctor: [],
   init: [...project, 'template'],
   studio: project,
   preview: project,
   validate: project,
   verify: ['manifest'],
-  build: [...project, 'win', 'mac', 'linux', 'x64', 'arm64', 'format', 'dir', 'output', 'dry-run', 'publish'],
+  build: [
+    ...project,
+    'win',
+    'mac',
+    'linux',
+    'x64',
+    'arm64',
+    'format',
+    'dir',
+    'output',
+    'dry-run',
+    'publish',
+    'offline',
+    'online',
+    'all-installers',
+  ],
 }
 
 // 没有显式选择平台时，只检查组合是否可行。实际平台由应用配置和本机系统决定。
@@ -76,6 +99,9 @@ export function parseCommand(args: string[]) {
       mac: { ...flag, short: 'm' },
       linux: { ...flag, short: 'l' },
       format: str,
+      offline: flag,
+      online: str,
+      'all-installers': flag,
       dir: flag,
       output: { ...str, short: 'o' },
       publish: str,
@@ -89,8 +115,31 @@ export function parseCommand(args: string[]) {
     },
   })
   const name = positionals[0] ?? 'build'
-  if (!Object.hasOwn(commands, name) || positionals.length > 1)
+  const sub = positionals[1]
+  const count = name === 'templates' ? (sub === 'preview' ? 3 : 2) : name === 'nsis' ? 2 : 1
+  if (!Object.hasOwn(commands, name) || positionals.length > count)
     throw Error('命令或参数无效，请查看 erb --help')
+  if (!v.help && !v.version) {
+    if (name === 'templates' && (!['list', 'preview'].includes(sub) || positionals.length !== count))
+      throw Error('请指定 templates list 或 templates preview <模板>')
+    if (
+      name === 'nsis' &&
+      (!['inspect', 'validate', 'export'].includes(sub) || (v.output && sub !== 'export'))
+    )
+      throw Error('请指定 nsis inspect、validate 或 export [-o 目录]')
+    if (
+      [v.online, v.offline, v['all-installers']].filter(Boolean).length > 1 ||
+      (v.online !== undefined && v.online !== 'fixed' && v.online !== 'latest')
+    )
+      throw Error('请仅选一种安装包分发方式')
+  }
+  const delivery = v.offline
+    ? ('offline' as const)
+    : v['all-installers']
+      ? ('all' as const)
+      : v.online === 'fixed' || v.online === 'latest'
+        ? v.online
+        : undefined
   const command = name as keyof typeof commands
   const seen = new Set<string>()
   for (const token of tokens) {
@@ -123,8 +172,16 @@ export function parseCommand(args: string[]) {
     version: v.version,
     json: v.json,
     manifest: v.manifest,
-    template: v.template,
+    sub,
+    template: v.template ?? positionals[2],
     config: { project: v.project ?? v.config, appDir: v['app-dir'] ?? v.projectDir },
-    build: { target: platforms[0], arch, formats, output: v.output, dryRun: v['dry-run'] },
+    build: {
+      target: platforms[0],
+      arch,
+      formats,
+      output: v.output,
+      dryRun: v['dry-run'],
+      ...(delivery ? ({ delivery } as const) : {}),
+    },
   }
 }

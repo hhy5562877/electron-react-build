@@ -6,13 +6,21 @@ Windows 将 React 页面和 NSIS 安装包一起封装到离线 `Setup.exe`。ma
 
 ![ERB Studio 设计画布，左侧管理页面和图层，右侧编辑安装按钮属性](doc/images/workspace.png)
 
+## ERB 1.0
+
+默认模板为「云境」。[模板库](doc/templates.md)保留 5 套经典模板，新增 14 套原创场景。Studio 可搜索和预览模板，复用整个设计或只替换样式。仅换样式会保留原坐标、文案、操作和安装策略，跨布局复用时请复核文字和背景。
+
+![19 套安装器模板实拍](doc/images/templates.png)
+
+[安装策略和 NSIS](doc/NSIS.md)支持当前用户和全机安装、升级失败回滚、中断恢复、卸载确认和完整主脚本导出。[在线分发](doc/Online.md)提供固定版本与最新版引导程序，下载的完整安装器与离线产物共用同一安装逻辑。
+
 ## 在业务项目中使用 CLI
 
-使用 Node.js 24。当前版本通过本地 npm 包交付，尚未发布到公共注册表。在已安装依赖的 ERB 源码根目录运行 `pnpm package:cli`，得到 `release/cli/electron-react-builder-0.2.0.tgz`。已有该文件可直接从这一步开始，在自己的 Electron 应用根目录执行以下命令，将归档路径换成本机的位置。
+使用 Node.js 24。当前版本通过本地 npm 包交付，尚未发布到公共注册表。在已安装依赖的 ERB 源码根目录运行 `pnpm package:cli`，得到 `release/cli/electron-react-builder-1.0.0.tgz`。已有该文件可直接从这一步开始，在自己的 Electron 应用根目录执行以下命令，将归档路径换成本机的位置。
 
 ```powershell
-pnpm add -D "D:\Code\electron-react-builder\release\cli\electron-react-builder-0.2.0.tgz"
-pnpm exec erb init --template modern
+pnpm add -D "D:\Code\electron-react-builder\release\cli\electron-react-builder-1.0.0.tgz"
+pnpm exec erb init --template skyline
 pnpm exec erb studio
 ```
 
@@ -42,6 +50,19 @@ pnpm exec erb verify --manifest release/win/erb-manifest.json
 
 完整选项见 `pnpm exec erb --help`、[工程配置](doc/Config.md)、[平台与格式](doc/Targets.md)、[产物校验](doc/Artifacts.md)及 [Node API](doc/API.md)。只对可信应用执行构建，业务工程的打包钩子会在本机运行。
 
+## 模板和安装策略
+
+```powershell
+pnpm exec erb doctor
+pnpm exec erb templates list
+pnpm exec erb templates preview skyline
+pnpm exec erb nsis inspect
+pnpm exec erb nsis validate
+pnpm exec erb nsis export -o installer
+```
+
+`templates preview` 在当前目录生成 `.erb-build/preview.html`。`nsis validate` 检查策略、脚本路径与必要标识，实际编译由 Windows 构建执行。导出后在 v2 工程设置 `"installation": {"mode":"custom","script":"installer/installer.nsi"}` 接管脚本。自管模式仅使用已审查的业务源码。普通工程可保留托管模式，在 Studio 调整策略。
+
 ## 从源码启动
 
 准备支持 SHA-256 仓库的 Git、Node.js 24 和 pnpm 12。仓库的构建工作流使用 pnpm 12.4.2。首次安装需要下载依赖和 Electron 运行时。在终端执行以下命令，后续操作都在仓库根目录完成。
@@ -60,7 +81,14 @@ pnpm erb studio --project examples/video/erb.json
 
 ## 用示例生成安装包
 
-两个示例共用 `modern` 模板。视频示例固定应用版本，办公示例从 `package.json` 读取版本，并配置了独立协议和可选数据组件。
+[云境示例](examples/skyline/erb.json)使用托管脚本。以下命令在 Windows x64 构建机上生成离线安装器、两个本机测试引导包和签名渠道清单。在线演示需要在示例配置指定的回环地址提供产物，测试包仅用于本地验证。正式发布需改用 HTTPS、Windows 签名证书和受控的渠道私钥。
+
+```powershell
+pnpm erb build --app-dir examples/skyline --win --all-installers
+pnpm erb verify --manifest examples/skyline/release/win/erb-manifest.json
+```
+
+另两个示例共用 `modern` 模板。视频示例固定应用版本，办公示例从 `package.json` 读取版本，并配置了独立协议和可选数据组件。
 
 | [光帧视频工程](examples/video/erb.json) | [云简办公工程](examples/office/erb.json) |
 | --- | --- |
@@ -85,7 +113,7 @@ pnpm erb build --project examples/office/erb.json --win
 
 | 构建系统 | 目标参数 | 应用目录下的产物 | 界面展示时机 |
 | --- | --- | --- | --- |
-| Windows x64 | `--win` | `release/win/` 下的 Setup、NSIS 和 blockmap | 安装前，当前用户安装 |
+| Windows x64 | `--win` | `release/win/` 下的 Setup、NSIS 和 blockmap | 安装前，当前用户或全机安装 |
 | macOS | `--mac` | `release/mac/` 下的 DMG、ZIP，架构跟随构建机 | 接入 SDK 后首次启动 |
 | Linux，默认 x64 | `--linux` | `release/linux/` 下的 AppImage，可选 DEB、ZIP | 接入 SDK 后首次启动 |
 
@@ -107,7 +135,7 @@ macOS 和 Linux 应用还需在创建主窗口前调用 `showOnboarding()`。参
 - 点击「保存工程」写出可携带素材的完整 .erb。大工程请手动保存，本地草稿受浏览器存储配额限制。
 - 选中多个图层后点击「保存为组件组」。组件库可再次插入、用当前选择升级版本或删除。已插入的实例保留插入时的快照。
 - 应用名称旁的下拉菜单可「复用工程」。从另一份工程复制页面、合并组件库、替换流程或导入模板。组件库按名字匹配，高版本覆盖低版本，工程变量冲突时保留当前值。替换模板会重建页面和流程，操作可撤销。
-- 在业务仓库维护精简版 erb.json 可将品牌配置与公共模板分开。完整工程是独立快照。只接受 schemaVersion 1，发现更高版本会提示错误。内置 modern、minimal、creative、enterprise、professional 五套预设。
+- 在业务仓库维护精简版 erb.json 可将品牌配置与公共模板分开。完整工程是独立快照。v1 默认沿用原脚本，v2 默认启用托管脚本。已有 v1 安装目录没有托管归属标记，发布升级前需规划迁移，或继续使用 legacy。
 
 ## 开发与验证
 
@@ -116,6 +144,8 @@ macOS 和 Linux 应用还需在创建主窗口前调用 `showOnboarding()`。参
 | pnpm dev | 本地浏览器编辑和预览，真实构建使用桌面入口 |
 | pnpm check | 类型检查、单测、前端及桌面进程构建 |
 | pnpm test:ui | 构建后运行 Edge 交互、独立 HTML 与 Electron IPC 测试 |
+| pnpm test:templates | 校验全部模板页面与画布渲染 |
+| pnpm test:nsis | 在隔离示例上实测托管安装、升级、故障注入、回滚与卸载 |
 | pnpm test:native | 在 Windows 交互桌面检查实包欢迎页、最小化恢复，再安装、升级和卸载隔离演示应用 |
 | pnpm package:studio | 生成 Windows 免安装设计器和工作区启动入口 |
 | pnpm package:cli | 构建命令行、API、离线页面和 Studio，打成可安装的 .tgz |

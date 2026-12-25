@@ -38,6 +38,7 @@ export function Reuse({ source, e, close }: { source: Project; e: Editor; close:
         导入内容
         <select value={mode} onChange={(ev) => select(ev.target.value as Part)}>
           <option value="template">模板与流程</option>
+          <option value="style">仅替换样式</option>
           <option value="library">组件库</option>
           <option value="page">单个页面</option>
           <option value="flow">仅替换流程</option>
@@ -66,6 +67,7 @@ export function Reuse({ source, e, close }: { source: Project; e: Editor; close:
       {mode === 'library' && (
         <p>{source.library.map((c) => c.name + ' v' + c.version).join('、') || '该工程尚未保存组件组'}</p>
       )}
+      {mode === 'style' && <p>保留当前工程的业务文案、流程与安装策略。</p>}
       <div className="actions">
         <button onClick={close}>取消</button>
         <button className="solid" disabled={mode === 'library' && !source.library.length} onClick={apply}>

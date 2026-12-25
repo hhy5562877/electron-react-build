@@ -47,7 +47,7 @@ struct Host {
     wstring path, phase = L"ready";
     std::thread worker;
     bool ready{}, useNative{}, browsing{};
-    DWORD result{};
+    DWORD result{}, operation{}, stage{}, workerCode{};
 
     void failView() const { PostMessageW(hwnd, fallback, 0, 0); }
     bool running() const { return worker.joinable(); }
@@ -71,6 +71,12 @@ struct Host {
     void state(wstring_view next, wstring_view error = {}, DWORD code = 0) {
         phase = next;
         const auto msg = L"{\"type\":\"state\",\"phase\":" + quoted(next) +
+            L",\"operation\":" + std::to_wstring(operation) + L",\"stage\":" + std::to_wstring(stage) +
+            L",\"uninstall\":" + (product.uninstall ? L"true" : L"false") +
+            L",\"recovering\":" + (product.recoveryPath().empty() ? L"false" : L"true") +
+            L",\"installedVersion\":" + quoted(wstring_view(product.setting(L"ERB_Version"))) +
+            L",\"autoLaunch\":" + quoted(wstring_view(product.setting(L"ERB_AutoLaunch"))) +
+            L",\"requiredMB\":" + std::to_wstring(product.requiredMB) +
             L",\"components\":" + choices(product) +
             L",\"installed\":" + (hasApp(path, product) ? L"true" : L"false") +
             L",\"path\":" + quoted(wstring_view(path)) + L",\"freeMB\":" + std::to_wstring(freeMB(path)) +
@@ -78,33 +84,43 @@ struct Host {
         if (FAILED(view->PostWebMessageAsJson(msg.c_str()))) failView();
     }
 
-    void begin(bool noDesktop, const wstring& componentFlags) {
+    bool check() {
+        stage = 1;
         state(L"checking");
         if (!validTarget(path, product)) {
             state(L"error", L"请使用原安装路径或选择本地空目录。", ERROR_BAD_PATHNAME);
-            return;
+            return false;
         }
-        if (freeMB(path) == 0) {
-            state(L"error", L"请检查可用磁盘空间。", ERROR_DISK_FULL);
-            return;
+        if (!product.enoughSpace(path)) {
+            state(L"error", L"安装目录或临时目录可用空间不足。", ERROR_DISK_FULL);
+            return false;
         }
+        return true;
+    }
+
+    void begin(bool noDesktop, const wstring& componentFlags) {
+        if (!check()) return;
         state(L"installing");
-        const auto flags = (noDesktop ? L" /S --no-desktop-shortcut" : L" /S") + componentFlags + L" /D=" + path;
+        auto flags = (noDesktop ? L" /S --no-desktop-shortcut" : L" /S") + componentFlags;
+        if (product.managed) flags += L" --erb-hwnd=" + std::to_wstring(reinterpret_cast<UINT_PTR>(hwnd));
+        if (!product.machine) flags += L" /D=" + path;
         try {
-            worker = std::thread([target = hwnd, flags] {
+            worker = std::thread([this, flags] {
                 DWORD code = ERROR_PROCESS_ABORTED;
-                try { code = install(flags); } catch (...) {}
-                PostMessageW(target, finished, code, 0);
+                try { code = install(flags, product.machine); } catch (...) {}
+                workerCode = code;
+                PostMessageW(hwnd, finished, 0, 0);
             });
         } catch (...) { state(L"error", L"无法创建安装任务。", ERROR_NOT_ENOUGH_MEMORY); }
     }
 
-    void complete(DWORD code) {
+    void complete() {
         if (!running()) return;
         worker.join();
+        const auto code = workerCode;
         result = code;
         if (code) {
-            state(L"error", L"安装未完成，请检查路径、磁盘空间和访问权限。", code);
+            state(L"error", code == ERROR_CANCELLED ? L"已取消管理员授权。" : L"安装未完成，请检查路径、磁盘空间和访问权限。", code);
             return;
         }
         if (!hasApp(path, product)) {
@@ -116,6 +132,18 @@ struct Host {
     }
 
     void command(wstring_view name) {
+        if (!running() && !browsing && !name.empty() && name.front() == L'#') {
+            const auto sep = name.find(L'|');
+            if (sep < 2 || sep > 9) return;
+            DWORD id = 0;
+            for (auto c : name.substr(1, sep - 1)) {
+                if (c < L'0' || c > L'9') return;
+                id = id * 10 + (c - L'0');
+            }
+            if (id <= operation) return;
+            operation = id;
+            name.remove_prefix(sep + 1);
+        }
         if (name == L"ready") {
             if (!ready) {
                 if (!showPage()) { failView(); return; }
@@ -127,19 +155,29 @@ struct Host {
         else if (name == L"drag") PostMessageW(hwnd, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
         else if (!running() && !browsing) {
             if (name == L"close") PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            else if (product.uninstall) {
+                if (ready && (name == L"remove" || name == L"remove-cache")) {
+                    result = name == L"remove" ? 0 : 10;
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+            }
             else if (name == L"launch" && phase == L"success") {
                 if (launch(path, product)) PostMessageW(hwnd, WM_CLOSE, 0, 0);
                 else state(L"error", L"启动失败，请从开始菜单打开应用。", ERROR_OPEN_FAILED);
             } else if (phase != L"success" && ready) {
-                if (name == L"check") state(L"ready");
-                else if (name == L"browse") {
+                if (name == L"check") { if (check()) state(L"checked"); }
+                else if (name == L"browse" && !product.machine) {
                     browsing = true;
                     PostMessageW(hwnd, browse, 0, 0);
                 } else {
+                    wstring flags;
+                    if (name.substr(0, 2) == L"0|" || name.substr(0, 2) == L"1|") {
+                        if (product.managed) flags = name.front() == L'1' ? L" --erb-autolaunch=1" : L" --erb-autolaunch=0";
+                        name.remove_prefix(2);
+                    }
                     const auto pos = name.find(L':');
                     const auto action = name.substr(0, pos);
                     if (action != L"install" && action != L"install-no-desktop") return;
-                    wstring flags;
                     if (pos != wstring_view::npos && !product.choiceFlags(name.substr(pos + 1), flags)) {
                         state(L"error", L"选择的组件无效。", ERROR_INVALID_PARAMETER);
                         return;
@@ -180,7 +218,7 @@ struct Host {
         PWSTR uri = nullptr, value = nullptr;
         if (FAILED(args->get_Source(&uri)) || !trusted(uri)) return S_OK;
         if (SUCCEEDED(args->TryGetWebMessageAsString(&value)) && value) {
-            if (wcsnlen_s(value, 224) < 224) command(value);
+            if (wcsnlen_s(value, 256) < 256) command(value);
             CoTaskMemFree(value);
         }
         return S_OK;
@@ -273,7 +311,13 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
             }
             return 0;
         case browse: host->pick(); return 0;
-        case finished: host->complete(static_cast<DWORD>(w)); return 0;
+        case WM_APP + 5:
+            if (host->running() && w >= 1 && w <= 5) {
+                host->stage = static_cast<DWORD>(w);
+                host->state(L"installing");
+            }
+            return 0;
+        case finished: host->complete(); return 0;
         case WM_CLOSE:
             if (!host->running() && !host->browsing) DestroyWindow(hwnd);
             return 0;
@@ -288,6 +332,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
 DWORD run(HINSTANCE instance, const Product& product) {
     Host host;
     host.product = product;
+    if (product.uninstall) host.result = ERROR_CANCELLED;
     WNDCLASSW wc{};
     wc.lpfnWndProc = windowProc;
     wc.hInstance = instance;
@@ -297,7 +342,7 @@ DWORD run(HINSTANCE instance, const Product& product) {
     if (!RegisterClassW(&wc)) return ERROR_INVALID_WINDOW_HANDLE;
     const auto dpi = static_cast<int>(GetDpiForSystem());
     const auto width = MulDiv(host.product.width, dpi, 96), height = MulDiv(host.product.height, dpi, 96);
-    const auto title = host.product.folder + L" 安装程序";
+    const auto title = host.product.folder + (product.uninstall ? L" 卸载程序" : L" 安装程序");
     host.hwnd = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, title.c_str(), WS_POPUP | WS_MINIMIZEBOX,
         (GetSystemMetrics(SM_CXSCREEN) - width) / 2, (GetSystemMetrics(SM_CYSCREEN) - height) / 2,
         width, height, nullptr, nullptr, instance, &host);
@@ -309,7 +354,7 @@ DWORD run(HINSTANCE instance, const Product& product) {
         DispatchMessageW(&msg);
     }
     if (host.running()) host.worker.join();
-    return host.useNative ? install({}) : host.result;
+    return host.useNative ? (product.uninstall ? 2 : install({},product.machine)) : host.result;
 }
 }
 
@@ -321,8 +366,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!product.load()) return ERROR_INVALID_DATA;
     bool direct{};
     if (!setup::arguments(product, flags, direct)) return ERROR_INVALID_PARAMETER;
-    if (direct) return static_cast<int>(setup::install(flags));
-    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return static_cast<int>(setup::install({}));
+    TOKEN_ELEVATION elevation{};
+    DWORD size{};
+    if (!GetTokenInformation(GetCurrentProcessToken(), TokenElevation, &elevation, sizeof(elevation), &size))
+        return ERROR_ACCESS_DENIED;
+    if (elevation.TokenIsElevated) {
+        if (product.uninstall) return 2;
+        if (!product.machine) return ERROR_ELEVATION_REQUIRED;
+        direct = true;
+    }
+    if (direct) return static_cast<int>(setup::install(flags,product.machine));
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return product.uninstall ? 2 : static_cast<int>(setup::install({},product.machine));
     const auto code = run(instance, product);
     CoUninitialize();
     return static_cast<int>(code);

@@ -1,4 +1,4 @@
-# ERB 0.2 接口
+# ERB 1.0 接口
 
 ## 独立 Node API
 
@@ -18,11 +18,23 @@ try {
 
 | 函数 | 参数 | 成功返回值 |
 | --- | --- | --- |
+| `listTemplates()` | 无 | 同步返回 `{id, name}[]` |
+| `exportNsis(destination)` | 受信任的目标目录 | 导出主脚本与四个包含文件，返回文件绝对路径数组，拒绝覆盖 |
 | `initProject(options?)` | 可选 `cwd`、`appDir`、`project`、`template` | 新工程的绝对路径，文件已存在时拒绝覆盖 |
-| `build(options?)` | 可选 `cwd`、`appDir`、`project`、`target`、`arch`、`formats`、`output`、`dryRun`、`onProgress` | `target`、`arch`、`formats`、`outputDir`、`artifacts`、`dryRun`，实际打包另有 `appOutDir`，文件包另有 `manifest` |
+| `build(options?)` | 可选 `cwd`、`appDir`、`project`、`target`、`arch`、`formats`、`output`、`delivery`、`dryRun`、`onProgress` | `target`、`arch`、`formats`、`outputDir`、`artifacts`、`dryRun`，实际打包另有 `appOutDir`，文件包另有 `manifest` |
 | `verifyManifest(file)` | `erb-manifest.json` 路径 | 如 `{"count":3}`，校验所有列出的文件 |
 
-以上函数失败时拒绝 Promise。设置 `dryRun: true` 只预检，返回空的产物数组。相对 `project` 和 `appDir` 以 `cwd` 为准，`output` 相对业务应用目录。
+Windows NSIS 可选 `delivery` 为 `offline`、`fixed`、`latest` 或 `all`。显式指定时结果包含 `delivery`，真实 Windows NSIS 构建另含外壳增量 `shellBytes`。异步函数失败时拒绝 Promise。设置 `dryRun: true` 只预检，返回空的产物数组。相对 `project` 和 `appDir` 以 `cwd` 为准，`output` 相对业务应用目录。
+
+## WebView2 安装宿主
+
+本地进程通信不提供 HTTP 端点。宿主只接收内置安装页的消息。页面发送 `ready`，随后使用形如 `#1|check` 和 `#2|0|install:samples` 的递增操作号，第二个示例的 0 表示不开机启动。宿主以同一操作号返回 `checking`、`checked`、`installing`、`success` 或 `error`。示例节选如下。
+
+```json
+{"type":"state","operation":1,"phase":"checked","stage":1,"freeMB":12000,"requiredMB":450,"components":[],"code":"0"}
+```
+
+卸载页仅能确认 `remove`、`remove-cache` 或取消。全机安装使用固定目录，管理员进程不会运行品牌 WebView。详见 [原生协议](../native/README.md)。
 
 ## 命令行输出
 
@@ -55,6 +67,11 @@ try {
 | window.studio.open | studio:open | 无 | 展开后的完整工程，取消时 null |
 | window.studio.save | studio:save | Project | true，取消时 false |
 | window.studio.build | studio:build | Project 和 win、mac 或 linux | 输出目录字符串，取消时 null |
+| window.installation.exportNsis | studio:export-nsis | 无，通过原生对话框选目录 | 返回目录路径，取消时 null，已有同名文件时拒绝覆盖 |
+| window.installation.preflight | studio:preflight | Project、目标 win/mac/linux、可选 Windows 分发方式 offline/fixed/latest/all | `{"id":"...","appDir":"D:/app","outputDir":"D:/app/release/win","arch":"x64","formats":["nsis"],"components":0,"testOnly":false,"files":[]}`，取消时 null |
+| window.installation.build | studio:confirm-build | preflight 返回的 id | `{"outputDir":"D:/app/release/win","arch":"x64","formats":["nsis"],"shellBytes":500000,"files":[{"name":"demo-Setup.exe","size":100000000}]}` |
+
+以上三个安装策略接口在 1.0 新增，均为 Electron IPC invoke。预检使用 CLI 的 dry-run，校验工程、目录、分发及组件配置，不执行安装脚本。仅最近一次预检有效，令牌绑定主进程持有的工程快照与所选应用目录，15 分钟后过期，确认时即消耗。文件大小使用字节，shellBytes 只在 Windows NSIS 封装后存在。
 
 ## CLI 与函数
 

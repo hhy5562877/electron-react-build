@@ -57,8 +57,22 @@ export const pageSchema = z.strictObject({
   fill: color.default('#ffffff'),
   layers: z.array(layerSchema).max(200),
 })
+export const installationSchema = z
+  .strictObject({
+    mode: z.enum(['legacy', 'managed', 'custom']).default('managed'),
+    scope: z.enum(['user', 'machine']).default('user'),
+    script: z
+      .string()
+      .max(240)
+      .regex(/^(?:[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\/)*[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\.nsi$/u)
+      .optional(),
+    allowDowngrade: z.boolean().default(false),
+    rollback: z.boolean().default(true),
+  })
+  .refine((v) => (v.mode === 'custom') === !!v.script && (v.mode !== 'legacy' || v.scope === 'user'))
 export const projectSchema = z.strictObject({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
+  installation: installationSchema.optional(),
   template: z.string().max(128),
   templateVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
   app: z.strictObject({
@@ -113,6 +127,7 @@ export function parseProject(input: unknown): Project {
           .join('、'),
     )
   const project = result.data
+  if (project.schemaVersion === 1 && project.installation) throw Error('使用安装策略前请升级到 v2 工程')
   const unique = (items: { id: string }[]) => new Set(items.map((i) => i.id)).size === items.length
   if (!unique(project.pages) || project.pages.some((p) => !unique(p.layers)))
     throw new Error('页面或图层标识重复')
@@ -130,14 +145,4 @@ export function validateProject(project: Project, actions?: string[]) {
 export function uid() {
   return crypto.randomUUID().replaceAll('-', '').slice(0, 16)
 }
-export function bindText(text: string, p: Project) {
-  const values: Record<string, string> = {
-    ...p.variables,
-    'app.name': p.app.name,
-    'app.version': p.app.version,
-    'app.appId': p.app.appId,
-  }
-  return text.replace(/\{\{([a-zA-Z0-9_.-]{1,80})\}\}/g, (match, k) =>
-    Object.hasOwn(values, k) ? values[k] : match,
-  )
-}
+export { bindText } from './bind.ts'

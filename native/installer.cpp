@@ -35,11 +35,8 @@ static bool loadComponents(Product& product, std::wistringstream& lines) {
             c.id.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789_-") != wstring::npos ||
             (choice != L"1" && choice != L"0")) return false;
         c.selected = choice == L"1";
-        wchar_t value[2]{};
-        DWORD size = sizeof(value);
-        if (RegGetValueW(HKEY_CURRENT_USER, (L"Software\\" + product.guid).c_str(),
-            (L"ERB_" + c.id).c_str(), RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
-            nullptr, value, &size) == ERROR_SUCCESS && (*value == L'1' || *value == L'0')) c.selected = *value == L'1';
+        const auto value = product.setting(L"ERB_" + c.id);
+        if (value == L"1" || value == L"0") c.selected = value == L"1";
         product.components.push_back(c);
     }
     return true;
@@ -69,7 +66,8 @@ bool Product::load() {
     if (!bin || bin.size % sizeof(wchar_t) || bin.size > 4096) return false;
     std::wistringstream lines(wstring(reinterpret_cast<wchar_t*>(bin.data), bin.size / sizeof(wchar_t)));
     if (!std::getline(lines, guid) || !std::getline(lines, exe) ||
-        !std::getline(lines, folder) || !(lines >> width >> height)) return false;
+        !std::getline(lines, folder) || !(lines >> width >> height >> requiredMB >> machine >> managed >> uninstall) ||
+        requiredMB == 0 || requiredMB > 9999999 || (machine && (!managed || uninstall))) return false;
     return guid.size() == 36 && guid.find_first_not_of(L"0123456789abcdefABCDEF-") == wstring::npos &&
         width >= 240 && width <= 2400 && height >= 240 && height <= 2400 && !folder.empty() &&
         exe.size() > 4 && _wcsicmp(exe.c_str() + exe.size() - 4, L".exe") == 0 &&
@@ -77,13 +75,15 @@ bool Product::load() {
         loadComponents(*this, lines);
 }
 
-wstring localData() {
+static wstring knownFolder(REFKNOWNFOLDERID id) {
     PWSTR raw = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &raw))) return {};
+    if (FAILED(SHGetKnownFolderPath(id, 0, nullptr, &raw))) return {};
     wstring result(raw);
     CoTaskMemFree(raw);
     return result;
 }
+
+wstring localData() { return knownFolder(FOLDERID_LocalAppData); }
 
 bool validPath(const wstring& path) {
     if (path.size() < 4 || path.size() > 220 || path.substr(1, 2) != L":\\" ||
@@ -111,18 +111,46 @@ bool hasApp(const wstring& path, const Product& product) {
     return attrs != invalidFile && !(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
 }
 
-wstring Product::existing() const {
-    const auto key = L"Software\\" + guid;
+static wstring readSetting(HKEY root, const wstring& key, const wstring& name) {
     for (auto view : {RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY}) {
         wchar_t value[MAX_PATH]{};
         DWORD size = sizeof(value);
-        if (RegGetValueW(HKEY_CURRENT_USER, key.c_str(), L"InstallLocation", RRF_RT_REG_SZ | view,
-            nullptr, value, &size) == ERROR_SUCCESS && hasApp(value, *this)) return value;
+        if (RegGetValueW(root, key.c_str(), name.c_str(), RRF_RT_REG_SZ | view,
+            nullptr, value, &size) == ERROR_SUCCESS) return value;
     }
     return {};
 }
 
+wstring Product::recoveryPath() const {
+    if (!managed || uninstall) return {};
+    const auto key = L"Software\\ERB\\Transactions\\" + guid;
+    const auto phase = readSetting(hive(), key, L"Phase");
+    if (phase != L"staging" && phase != L"switching" && phase != L"registering" && phase != L"committed") return {};
+    const auto path = readSetting(hive(), key, L"Path");
+    return validPath(path) ? path : wstring{};
+}
+
+wstring Product::setting(const wstring& name) const {
+    if (managed && !uninstall) {
+        const auto key = L"Software\\ERB\\Transactions\\" + guid;
+        if (readSetting(hive(), key, L"Phase") == L"registering" && readSetting(hive(), key, L"Upgrade") == L"1")
+            return readSetting(hive(), key + L"\\Install", name);
+    }
+    return readSetting(hive(), L"Software\\" + guid, name);
+}
+
+wstring Product::existing() const {
+    const auto pending = recoveryPath();
+    if (!pending.empty()) return pending;
+    auto path = setting(L"InstallLocation");
+    return hasApp(path, *this) ? path : wstring{};
+}
+
 wstring Product::destination() const {
+    if (machine) {
+        auto root = knownFolder(FOLDERID_ProgramFilesX64);
+        return root.empty() ? wstring{} : root + L"\\" + folder;
+    }
     auto existingPath = existing();
     if (!existingPath.empty()) return existingPath;
     auto base = localData();
@@ -152,6 +180,15 @@ ULONGLONG freeMB(const wstring& path) {
     return bytes.QuadPart / (1024 * 1024);
 }
 
+bool Product::enoughSpace(const wstring& path) const {
+    const auto data = localData();
+    const auto payload = resource(103);
+    if (!payload || data.empty() || !validPath(path)) return false;
+    const ULONGLONG reserve = 32 + 2ULL * ((payload.size + 1048575ULL) / 1048576ULL);
+    if (towupper(data.front()) == towupper(path.front())) return freeMB(path) >= requiredMB + reserve;
+    return freeMB(path) >= requiredMB && freeMB(data) >= reserve;
+}
+
 wstring chooseFolder(HWND parent, const Product& product) {
     ComPtr<IFileOpenDialog> dialog;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
@@ -176,6 +213,8 @@ bool arguments(const Product& product, wstring& flags, bool& direct) {
     direct = count > 1;
     for (int i = 1; i < count; ++i) {
         const wstring arg(argv[i]);
+        if (product.uninstall) return false;
+        if (product.machine && (arg == L"--force-run" || arg == L"/currentuser" || arg.substr(0, 3) == L"/D=")) return false;
         if (arg == L"--native" && count == 2) return true;
         if (arg.substr(0, 13) == L"--components=") {
             if (!product.choiceFlags(wstring_view(arg).substr(13), flags)) return false;
@@ -252,7 +291,20 @@ static bool verifyPayload(HANDLE file, DWORD size) {
     return status == 0 && memcmp(digest.data(), hash.data, 32) == 0;
 }
 
-DWORD install(const wstring& flags) {
+static Handle elevated(const TempPayload& temp, const wstring& flags) {
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = L"runas";
+    info.lpFile = temp.file.c_str();
+    info.lpParameters = flags.c_str();
+    info.lpDirectory = temp.dir.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&info)) return Handle(nullptr, CloseHandle);
+    return Handle(info.hProcess, CloseHandle);
+}
+
+DWORD install(const wstring& flags, bool machine) {
     auto payload = resource(103);
     TempPayload temp;
     if (!payload || !temp.create() || !writePayload(temp.file, payload)) return ERROR_WRITE_FAULT;
@@ -262,8 +314,8 @@ DWORD install(const wstring& flags) {
     if (file == INVALID_HANDLE_VALUE) return ERROR_READ_FAULT;
     Handle lock(file, CloseHandle);
     if (!verifyPayload(file, payload.size)) return ERROR_CRC;
-    auto process = spawn(temp.file, flags, temp.dir);
-    if (!process) return ERROR_OPEN_FAILED;
+    auto process = machine ? elevated(temp, flags) : spawn(temp.file, flags, temp.dir);
+    if (!process) return GetLastError() == ERROR_CANCELLED ? ERROR_CANCELLED : ERROR_OPEN_FAILED;
     DWORD code{};
     if (WaitForSingleObject(process.get(), INFINITE) != WAIT_OBJECT_0 ||
         !GetExitCodeProcess(process.get(), &code)) return ERROR_PROCESS_ABORTED;
