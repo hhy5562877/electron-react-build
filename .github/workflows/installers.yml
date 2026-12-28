@@ -140,17 +140,26 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Verify example artifacts
         run: pnpm erb verify --manifest examples/video/release/${{ matrix.target }}/erb-manifest.json
-      - name: 打包 Studio
+      - name: 打包 Studio 候选归档
+        if: ${{ !inputs.release || runner.os == 'Linux' }}
         run: node scripts/package-studio.mjs --dist
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ inputs.release && 'true' || 'false' }}
-          CSC_LINK: ${{ inputs.release && runner.os == 'macOS' && secrets.MAC_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ inputs.release && runner.os == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
-          WIN_CSC_LINK: ${{ inputs.release && runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
-          WIN_CSC_KEY_PASSWORD: ${{ inputs.release && runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ inputs.release && runner.os == 'macOS' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.release && runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ inputs.release && runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: 签名并公证 macOS Studio
+        if: inputs.release && runner.os == 'macOS'
+        run: node scripts/package-studio.mjs --dist
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: 签名 Windows Studio
+        if: inputs.release && runner.os == 'Windows'
+        run: node scripts/package-studio.mjs --dist
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
       - if: runner.os != 'Linux'
         run: node scripts/distribution-smoke.mjs
       - if: runner.os == 'Linux'

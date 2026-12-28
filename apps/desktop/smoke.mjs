@@ -1,10 +1,10 @@
 import { _electron as electron } from 'playwright'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 
-const scratch = await mkdtemp(join(tmpdir(), 'erb-desktop-test-'))
+const scratch = await realpath(await mkdtemp(join(tmpdir(), 'erb-desktop-test-')))
 const portable = process.argv.includes('--portable')
 let app
 try {

@@ -40,13 +40,17 @@ async function macBinary(folder) {
   return join(app, 'Contents', 'MacOS', executable)
 }
 async function open(file, profile, exercise) {
+  console.log('启动窗口', basename(file), profile)
   const app = await electron.launch({
     executablePath: file,
     args: ['--user-data-dir=' + join(work, profile)],
     timeout: 45000,
   })
   try {
+    app.context().setDefaultTimeout(20000)
     const page = await app.firstWindow({ timeout: 20000 })
+    await page.waitForLoadState('domcontentloaded')
+    console.log('已载入窗口', basename(page.url()))
     await exercise(app, page)
   } finally {
     await app.close()
@@ -151,9 +155,11 @@ async function onboarding() {
   }
   await open(file, 'video', async (app, page) => {
     await page.getByRole('checkbox').check()
-    const next = app.waitForEvent('window')
-    await page.getByRole('button', { name: '开始使用' }).click()
-    await (await next).getByRole('heading', { name: '光帧视频' }).waitFor()
+    const [next] = await Promise.all([
+      app.waitForEvent('window', { timeout: 20000 }),
+      page.getByRole('button', { name: '开始使用' }).click(),
+    ])
+    await next.getByRole('heading', { name: '光帧视频' }).waitFor({ timeout: 20000 })
   })
   await open(file, 'video', async (_app, page) => {
     await page.getByRole('heading', { name: '光帧视频' }).waitFor({ timeout: 10000 })
