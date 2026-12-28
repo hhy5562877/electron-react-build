@@ -24,6 +24,45 @@ pnpm exec erb build --dry-run
 
 独立工程的协议、素材和 `versionSource` 都相对工程文件所在目录解析。内联工程从应用目录解析。精简工程参考[视频示例](../examples/video/erb.json)，协议和可选组件参考[办公示例](../examples/office/package.json)。
 
+## 继承品牌模板
+
+团队可以把公共设计放在工程内的 `design/company.json`。同一份模板可供多个产品配置引用。团队跨仓库共用时，将版本化的模板包及素材放入各自的工程目录。
+
+```json
+{
+  "version": "1.1.0",
+  "template": "skyline",
+  "templateVersion": "2.0.0",
+  "brand": { "primaryColor": "#265ACE" },
+  "theme": { "font": "system", "radius": 10, "spacing": 6, "shadow": true }
+}
+```
+
+产品线模板 `design/office.json` 继承公共设计，调整控件间距。
+
+```json
+{
+  "version": "1.0.0",
+  "extends": { "file": "./company.json", "version": "1.1.0" },
+  "theme": { "spacing": 8 }
+}
+```
+
+在产品的精简 `erb.json` 或内联 `erb.project` 中指定子模板。下面的产品会保留蓝色、系统字体和 8 像素间距，关闭投影并使用直角。
+
+```json
+{
+  "schemaVersion": 2,
+  "extends": { "file": "./design/office.json", "version": "1.0.0" },
+  "app": { "name": "办公助手", "appId": "com.example.office", "versionSource": "package.json" },
+  "theme": { "radius": 0, "shadow": false }
+}
+```
+
+- 从上至下按字段覆盖 `brand`、`theme`，允许用空字符串清除继承的图片。替换布局时必须同时指定 `template` 和 `templateVersion`。模板不能写入应用身份、工程版本、流程、安装策略或脚本。
+- 每级 `extends.file` 和品牌图片路径均以声明它的文件所在目录为基准。使用 `./` 子路径。外部模板必须为普通 JSON 文件，每份不超过 64 KiB。引用最多 8 层，拒绝链接、上级目录、循环和版本不一致。模板图片用相对路径引用 PNG、JPEG、WebP。
+- 打开工程或通过 CLI 构建时重新加载模板。修改父模板版本后须更新相应引用。执行 `erb inspect --json` 核对 `template`、`templateVersion`、`primaryColor` 和 `theme`，再执行 `erb preview` 检查布局。Studio 另存完整工程会固化当前结果，不修改源配置。需要继续跟随父模板时请保留精简工程作为 CLI 入口。
+
 ## 在 package.json 中配置
 
 可以将以下 `erb` 字段加入现有应用。此处只展示 ERB 使用的部分，应用其余字段保持不变。

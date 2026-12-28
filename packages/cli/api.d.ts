@@ -58,6 +58,14 @@ export interface Inspection extends Omit<BuildResult, 'dryRun'> {
   schemaVersion: 1 | 2
   template: string
   templateVersion: string
+  primaryColor: string
+  theme: {
+    font?: 'system' | 'yahei' | 'segoe' | 'arial'
+    radius?: number
+    shadow?: boolean
+    spacing?: number
+    animation?: 'none' | 'fade' | 'rise' | 'zoom'
+  }
   components: string[]
   installation?: {
     mode: InstallationMode

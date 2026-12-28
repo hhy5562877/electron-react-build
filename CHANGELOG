@@ -1,3 +1,4 @@
+- [2026-12-28 00:13] FEAT: 精简工程支持按版本继承多级品牌模板和局部覆盖，检查生效主题，增加双语欢迎页视觉、键盘与运行中升级重试回归 (Files: packages/builder/assets.ts, packages/builder/config.test.ts, packages/cli/api.d.ts, packages/cli/build.ts, packages/nsis/busy-test.cpp, packages/nsis/smoke.mjs, scripts/cli-smoke.mjs, scripts/template-smoke.mjs, README.md, doc/API.md, doc/CLI.md, doc/Config.md, doc/templates.md, doc/step/ERB/2.0.md, CHANGELOG)
 - [2026-12-27 23:57] FIX: 通过 Windows Unicode 注册表接口读取真实安装目录和卸载命令，保留中文路径与严格断言 (Files: native/lifecycle.mjs, CHANGELOG)
 - [2026-12-27 23:49] FIX: 按测试阶段记录普通用户进程的输出、耗时和失败状态，限制单项等待时间 (Files: scripts/windows-user-smoke.ps1, CHANGELOG)
 - [2026-12-27 23:35] FIX: 使用一次性测试账户自己的用户目录、临时文件夹和构建缓存 (Files: scripts/windows-user-smoke.ps1, CHANGELOG)

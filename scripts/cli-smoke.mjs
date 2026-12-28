@@ -154,6 +154,27 @@ async function testPackage(executable, useNpm) {
     const elapsed = Math.round(performance.now() - previewStart)
     console.info(`${useNpm ? 'npm' : 'pnpm'} 安装依赖后，首次生成业务预览耗时 ${elapsed} 毫秒`)
     assert.ok(elapsed <= 300_000, '安装依赖后首次生成预览超过 5 分钟')
+    const child = JSON.parse(await readFile(join(cwd, 'erb.json'), 'utf8'))
+    const preset = {
+      version: '1.2.3',
+      template: child.template,
+      templateVersion: child.templateVersion,
+      brand: { primaryColor: '#2D4B91' },
+      theme: { radius: 8, spacing: 6 },
+    }
+    delete child.template
+    delete child.templateVersion
+    child.extends = { file: './brand.json', version: preset.version }
+    child.theme = { radius: 0 }
+    await writeFile(join(cwd, 'brand.json'), JSON.stringify(preset))
+    await writeFile(join(cwd, 'product.json'), JSON.stringify(child))
+    const product = erb(['inspect', '--win', '--project', 'product.json'])
+    assert.equal(product.primaryColor, preset.brand.primaryColor)
+    assert.equal(product.template, preset.template)
+    assert.deepEqual(product.theme, { radius: 0, spacing: 6 })
+    assert.equal(product.installation.mode, 'managed')
+    const branded = erb(['preview', '--project', 'product.json'])
+    assert.ok((await readFile(branded.output, 'utf8')).includes(preset.brand.primaryColor))
     const plan = erb(['--win', '--dry-run', '--format', 'nsis,zip'])
     assert.deepEqual(plan.formats, ['nsis', 'zip'])
     await assert.rejects(access(plan.outputDir))
@@ -185,6 +206,8 @@ async function testPackage(executable, useNpm) {
         'const report: number = (await analyze()).baseBytes',
         'const preview: true = (await previewMigration()).dryRun',
         'const product: string = (await inspect()).app.name',
+        'const primaryColor: string = (await inspect()).primaryColor',
+        'const radius: number | undefined = (await inspect()).theme.radius',
         'const cache: string = (await prepareTools()).archive',
         'const output: string = (await build(options)).outputDir',
         'const status: string = await showOnboarding()',

@@ -69,6 +69,8 @@ export async function inspect(options: BuildRequest = {}) {
     schemaVersion: project.schemaVersion,
     template: project.template,
     templateVersion: project.templateVersion,
+    primaryColor: project.brand.primaryColor,
+    theme: project.theme ?? {},
     components: app.components.map((item) => item.id),
     installation,
     ...plan,

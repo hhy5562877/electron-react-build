@@ -47,6 +47,81 @@ test('无应用清单时仍能初始化和读取完整设计工程', async (t) =
   assert.deepEqual(result.build, {})
 })
 
+test('多级设计模板按版本继承，产品局部覆盖，精简工程与内联配置一致', async (t) => {
+  const { cwd, save } = await fixture(t)
+  const base = {
+    version: '1.0.0',
+    template: 'enterprise',
+    templateVersion: '1.0.0',
+    brand: { primaryColor: '#336699' },
+    theme: { spacing: 6, radius: 10, shadow: true },
+  }
+  await mkdir(join(cwd, 'design'))
+  await save(base, 'design/base.json')
+  await save(
+    {
+      version: '3.0.0',
+      extends: { file: './base.json', version: '1.0.0' },
+      theme: { spacing: 8 },
+    },
+    'design/product.json',
+  )
+  const child = {
+    schemaVersion: 1,
+    extends: { file: './design/product.json', version: '3.0.0' },
+    app: { name: '旧产品', appId: app.build.appId, versionSource: 'package.json' },
+    theme: { radius: 0, shadow: false },
+  }
+  await save(app)
+  await save(child, 'erb.json')
+  const { project } = await resolveConfig({ cwd })
+  assert.equal(project.schemaVersion, 1)
+  assert.equal(project.installation, undefined)
+  assert.equal(project.template, 'enterprise')
+  assert.equal(project.app.appId, app.build.appId)
+  assert.equal(project.app.version, app.version)
+  assert.equal(project.brand.primaryColor, '#336699')
+  assert.deepEqual(project.theme, { spacing: 8, radius: 0, shadow: false })
+  assert.ok(!('extends' in project))
+  await save({ ...app, erb: { project: child } })
+  assert.deepEqual((await resolveConfig({ cwd })).project, project)
+  await save({ ...base, brand: { primaryColor: '#224466' } }, 'design/base.json')
+  assert.equal((await resolveConfig({ cwd })).project.brand.primaryColor, '#224466')
+  assert.equal(project.brand.primaryColor, '#336699')
+  await save({ ...base, version: '2.0.0' }, 'design/base.json')
+  await assert.rejects(resolveConfig({ cwd }), /base.json.*1\.0\.0.*2\.0\.0/)
+})
+
+test('模板加载拒绝循环、越界、链接、隐式版本切换以及安装策略注入', async (t) => {
+  const { cwd, save } = await fixture(t)
+  const ref = { file: './base.json', version: '1.0.0' }
+  const child = {
+    schemaVersion: 2,
+    template: 'modern',
+    templateVersion: '1.0.0',
+    app: { name: '产品', appId: app.build.appId, version: '1.0.0' },
+    extends: ref,
+  }
+  await mkdir(join(cwd, 'app'))
+  const read = () => resolveConfig({ cwd: join(cwd, 'app') })
+  await save(child, 'app/erb.json')
+  for (const bad of [
+    { extends: ref },
+    { installation: { mode: 'legacy' } },
+    { template: 'modern' },
+    { theme: { radius: -1 } },
+  ]) {
+    await save({ version: ref.version, ...bad }, 'app/base.json')
+    await assert.rejects(read(), /模板/)
+  }
+  await save({ version: ref.version }, 'base.json')
+  await symlink(cwd, join(cwd, 'app', 'link'), 'junction')
+  for (const file of ['./../base.json', './link/base.json', 'https://example.invalid/template.json']) {
+    await save({ ...child, extends: { ...ref, file } }, 'app/erb.json')
+    await assert.rejects(read(), /模板/)
+  }
+})
+
 test('缺省标识取自应用包名，无效应用元数据不会留下工程文件', async (t) => {
   const { cwd, save } = await fixture(t)
   for (const invalid of [{ name: 'aux' }, { version: 'bad' }, { build: { appId: '-test.app' } }]) {

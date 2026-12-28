@@ -16,7 +16,7 @@ pnpm exec erb analyze --manifest release/win/erb-manifest.json
 
 - 交互式初始化可输入模板编号或标识，默认选择 `skyline`。按 Enter 接受默认文件名。确认后才创建工程，已有文件受保护。自动化场景请改用 `init --template skyline --json`。
 - `studio` 打开原始工程。内联配置、精简工程另存为完整快照后，通过 `--project design.erb` 或应用中的 `erb.project` 切换 CLI 引用。设计与业务源码分离时加上 `--app-dir`。
-- `inspect` 按实际构建规则合并应用默认值和显式命令行参数，返回工程文件、应用身份、模板、平台、架构、格式、输出目录、组件 ID 和生效的 NSIS 策略。它执行静态预检，不编译、不签名。
+- `inspect` 按实际构建规则合并应用默认值和显式命令行参数，返回工程文件、应用身份、模板、品牌色、主题、平台、架构、格式、输出目录、组件 ID 和生效的 NSIS 策略。它执行静态预检，不编译、不签名。
 - `doctor` 在预检之外检查本机平台、Node.js、Electron、目标工具和签名配置。Windows NSIS 另查 MSVC、Windows SDK、tar 和 WebView2 SDK 缓存。仅构建 ZIP 或解包目录可指定 `--format zip` 或 `--dir`。签名配置只检查常见入口，正式发行仍需验签。
 - `migrate --dry-run` 建议工程格式升级补丁并保留原安装策略。它不会更改文件、旧版安装目录或注册表。详见[工程配置](Config.md)。
 - `analyze` 统计基础运行时、动画播放器、离线 HTML、图片、视频、Lottie 和按内容去重后的素材字节。素材按原始数据计算，HTML 包含编码开销。添加 `--manifest` 后会核验文件摘要、应用标识和版本，返回各产物字节数及品牌包相对原生内包的增量。运行时按当前工程重新生成，不能仅凭应用版本证明设计快照相同。

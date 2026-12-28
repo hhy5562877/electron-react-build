@@ -4,13 +4,14 @@ import { randomUUID } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
-import { mkdir, mkdtemp, realpath, writeFile, readFile, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, realpath, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Arch, Platform, build } from 'electron-builder'
 import { createWindowsPackager, resolveNsis, stageNsis, exportNsis } from './index.ts'
 import { stageComponents, readComponents } from '../builder/components.ts'
+import { toolchain } from '../../native/build.mjs'
 
 if (process.platform !== 'win32') throw Error('仅支持 Windows 测试')
 const work = await realpath(await mkdtemp(join(tmpdir(), 'erb-nsis-')))
@@ -21,6 +22,7 @@ const scheme = 'HKCU\\Software\\Classes\\' + name
 const fileType = 'HKCU\\Software\\Classes\\ERB.' + guid + '.' + ext
 const target = join(work, '中文 目录', name)
 const app = join(target, name + '.exe')
+const probe = join(work, 'busy-test.exe')
 const uninstaller = join(target, 'Uninstall ' + name + '.exe')
 const desktop = spawnSync(
   'powershell.exe',
@@ -122,7 +124,19 @@ async function make(version, scope = 'user', fixture, withAssociations = true) {
   const packed = join(dir, 'packed')
   await mkdir(join(packed, 'resources/erb'), { recursive: true })
   await mkdir(join(dir, 'optional'))
-  await writeFile(join(packed, name + '.exe'), version)
+  if (fixture === 'interrupt') {
+    const tc = toolchain(work, false)
+    const source = fileURLToPath(new URL('./busy-test.cpp', import.meta.url))
+    const built = spawnSync(tc.cl, [...tc.flags, source, '/Fe:busy-test.exe', ...tc.link], {
+      cwd: work,
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 30000,
+    })
+    assert.ifError(built.error)
+    assert.equal(built.status, 0, built.stdout + built.stderr)
+    await copyFile(probe, join(packed, name + '.exe'))
+  } else await writeFile(join(packed, name + '.exe'), version)
   await writeFile(join(packed, 'resources/erb/meta.json'), '{}')
   await writeFile(join(dir, 'optional/samples.txt'), version)
   await writeFile(
@@ -241,6 +255,46 @@ async function interrupt(installer, stage, extra) {
   }
 }
 
+/** @param {string} setup */
+async function retryWhileBusy(setup) {
+  const running = spawn(app, [], { cwd: target, windowsHide: true })
+  const exited = once(running, 'close')
+  const wizard = spawn(setup, [], { cwd: work, windowsHide: true })
+  const closed = once(wizard, 'close')
+  /** @param {boolean} restore */
+  function windowState(restore) {
+    assert.ok(wizard.pid)
+    const result = spawnSync(probe, [(restore ? '+' : '') + wizard.pid], {
+      cwd: work,
+      windowsHide: true,
+      timeout: 25000,
+    })
+    assert.ifError(result.error)
+    assert.equal(result.status, 0, restore ? '安装窗口恢复失败' : '同一安装窗口未收到占用错误 32')
+  }
+  try {
+    windowState(false)
+    assert.equal(running.exitCode, null)
+    assert.equal(value(transaction, 'Phase'), '')
+    assert.equal(value(arp, 'DisplayVersion'), '1.0.3')
+    assert.equal(value(key, 'ERB_Version'), '1.0.3')
+    assert.deepEqual(await readFile(app), await readFile(probe))
+    running.stdin.end('q')
+    assert.equal((await exited)[0], 0)
+    windowState(true)
+    const [code] = await once(wizard, 'exit', { signal: AbortSignal.timeout(30000) })
+    assert.equal(code, 0)
+    assert.equal(value(transaction, 'Phase'), '')
+    assert.equal(value(arp, 'DisplayVersion'), '1.0.4')
+    assert.equal(await readFile(app, 'utf8'), '1.0.4')
+    console.info('应用占用返回 32，退出应用后同窗重试成功，收到安装阶段 2、3、4')
+  } finally {
+    if (running.exitCode === null) running.kill()
+    if (wizard.exitCode === null) wizard.kill()
+    await Promise.all([exited, closed])
+  }
+}
+
 /** @param {string} installer */
 async function nativeWizard(installer) {
   const out = join(work, 'Setup.exe')
@@ -250,11 +304,24 @@ async function nativeWizard(installer) {
     [
       '<!doctype html><title>Test</title><script>',
       'const host = window.chrome.webview',
+      'let blocked = false, hidden = false',
+      'const stages = []',
+      'document.addEventListener("visibilitychange", () => {',
+      '  if (!blocked) return',
+      '  if (document.hidden) hidden = true',
+      '  else if (hidden) { blocked = false; host.postMessage("#2|install") }',
+      '})',
       'host.addEventListener("message", ({data}) => {',
       '  if (data.phase === "ready") {',
       '    const expected = data.installedVersion === "1.0.3" ? "1" : "0"',
-      '    host.postMessage(data.desktopShortcut !== expected ? "close" : expected === "1" ? "install" : "install-no-desktop")',
-      '  } else if (["success", "error"].includes(data.phase)) host.postMessage("close")',
+      '    host.postMessage(data.desktopShortcut !== expected ? "close" : expected === "1" ? "#1|install" : "install-no-desktop")',
+      '  } else if (data.operation === 1 && data.phase === "error" && data.code === "32") {',
+      '    blocked = true',
+      '    host.postMessage("minimize")',
+      '  } else if (data.operation === 2 && data.phase === "installing" && data.stage > 1) {',
+      '    stages.push(data.stage)',
+      '  } else if (data.phase === "error" || (data.phase === "success" &&',
+      '             (data.operation === 0 || (data.operation === 2 && stages.join() === "2,3,4")))) host.postMessage("close")',
       '})',
       'host.postMessage("ready")',
       '</script>',
@@ -286,9 +353,12 @@ async function nativeWizard(installer) {
   for (const selected of ['1', '0']) {
     forgetDesktopChoice()
     if (selected === '0') await rm(shortcut)
-    const branded = spawnSync(out, [], { cwd: work, windowsHide: true, timeout: 30000 })
-    assert.ifError(branded.error)
-    assert.equal(branded.status, 0)
+    if (selected === '1') await retryWhileBusy(out)
+    else {
+      const branded = spawnSync(out, [], { cwd: work, windowsHide: true, timeout: 30000 })
+      assert.ifError(branded.error)
+      assert.equal(branded.status, 0)
+    }
     assert.equal(value(key, 'ERB_DesktopShortcut'), selected, '品牌页未识别旧版桌面快捷方式')
     assert.equal(value(key, 'SmokeNative'), '')
     if (selected === '1') assert.equal(await realpath(shortcut), shortcut)

@@ -6,6 +6,8 @@
 
 2.0 候选版扩展了 Node API。新增 `doctor(options?)`、`inspect(options?)`、`analyze(options?)`、`previewMigration(options?)` 和 `prepareTools({from?})`。参数、诊断结果与离线 SDK 约束见 [CLI 契约](CLI.md)。这些接口仅在本地执行，无 HTTP 路由。预检读取应用元数据，实际构建只应在受信任的工程中运行。
 
+`inspect(options?)` 和 `erb inspect --json` 的结果新增 `primaryColor`（如 `"#265ACE"`）和 `theme`（如 `{"spacing":8,"shadow":false}`，未指定时为 `{}`）。颜色和主题已经合并[品牌模板](Config.md#继承品牌模板)及产品覆盖值。原有字段保留。精简工程可选 `extends: {file, version}`，每层要求精确版本匹配。模板缺失、越界、循环或版本冲突时 Node Promise 拒绝，CLI 返回非零退出码。完整工程沿用独立快照格式。
+
 Node.js 24 支持 ESM 和 CommonJS，根包随附 TypeScript 声明。以下示例从业务项目运行，使用与命令行相同的[配置发现规则](Config.md)和[平台格式](Targets.md)。
 
 ```js

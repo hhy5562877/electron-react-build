@@ -18,10 +18,12 @@ const bundle = await build({
       import { createRoot } from 'react-dom/client'
       import { flushSync } from 'react-dom'
       import { LayerView,position } from './packages/components/index.tsx'
+      import { Installer } from './packages/renderer/Installer.tsx'
       import {visualIssues} from './packages/editor/visual.ts'
       import './packages/components/skin.css'
       window.check=p=>visualIssues(p,document.createElement('canvas').getContext('2d'))
       const root=createRoot(document.getElementById('root'))
+      window.preview=project=>flushSync(()=>root.render(<Installer project={project} mode="preview"/>))
       window.renderPage=({project,page})=>flushSync(()=>root.render(
         <div style={{backgroundColor:page.fill,width:project.width,height:project.height}}>
           {page.layers.filter(l=>!l.hidden).map(l=>
@@ -39,6 +41,87 @@ const bundle = await build({
   outdir: 'out',
   define: { ERB_MOTION: 'false', 'process.env.NODE_ENV': '"production"' },
 })
+// 两种语言使用相同的浏览器和缩放比例，隐藏随文案移动的复选框和箭头。
+const maskText = `
+  [data-id] * { -webkit-text-fill-color: transparent !important; }
+  [data-id="link"] svg, [data-id="consent"] input { visibility: hidden !important; }
+`
+async function compareWelcome(tab, id, chinese, english, original) {
+  const result = await tab.evaluate(
+    async (images) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = innerWidth
+      canvas.height = innerHeight
+      const { width, height } = canvas
+      const c = canvas.getContext('2d', { willReadFrequently: true })
+      async function pixels(data) {
+        const img = new Image()
+        img.src = 'data:image/png;base64,' + data
+        await img.decode()
+        c.drawImage(img, 0, 0)
+        return c.getImageData(0, 0, width, height).data
+      }
+      const [zh, en, visible] = await Promise.all(images.map(pixels))
+      const diff = (a, b, i) =>
+        Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]))
+      let changed = 0
+      for (let i = 0; i < en.length; i += 4) if (diff(zh, en, i) > 16) changed++
+      const text = {}
+      for (const key of ['title', 'subtitle', 'primary', 'link', 'consent']) {
+        const layer = document.querySelector('[data-id="' + key + '"]')
+        const r = layer.getBoundingClientRect()
+        const icon = layer.querySelector('input,svg')?.getBoundingClientRect()
+        let ink = 0
+        for (let y = Math.floor(r.top); y < r.bottom; y++)
+          for (let x = Math.floor(r.left); x < r.right; x++) {
+            if (
+              icon &&
+              x >= icon.left - 1 &&
+              x <= icon.right + 1 &&
+              y >= icon.top - 1 &&
+              y <= icon.bottom + 1
+            )
+              continue
+            if (diff(visible, en, (y * width + x) * 4) > 24) ink++
+          }
+        text[key] = { label: layer.innerText.trim(), ink }
+      }
+      return { changedRatio: changed / (width * height), text }
+    },
+    [chinese, english, original].map((buf) => buf.toString('base64')),
+  )
+  assert.ok(result.changedRatio < 0.001, id + ' 中英文非文字区域变化过大 ' + result.changedRatio)
+  for (const [key, { label, ink }] of Object.entries(result.text))
+    assert.ok(label && ink >= 32, id + '/' + key + ' 英文内容不可见')
+  assert.equal(result.text.title.label, 'Cloud')
+  assert.equal(result.text.primary.label, 'Install')
+  assert.equal(result.text.link.label, 'Options')
+  assert.match(result.text.consent.label, /I agree to the\s*User agreement/)
+  return result
+}
+
+async function keyboard(tab, project) {
+  await tab.evaluate((p) => window.preview(p), project)
+  const consent = tab.getByRole('checkbox', { name: 'I agree to the' })
+  const options = tab.getByRole('button', { name: 'Options', exact: true })
+  const install = tab.getByRole('button', { name: 'Install', exact: true })
+  async function reach(control, key = 'Tab') {
+    for (let n = 0; n < 8; n++) {
+      await tab.keyboard.press(key)
+      if (await control.evaluate((el) => el.matches(':focus-visible'))) return
+    }
+    assert.fail(project.template + ' 键盘焦点未到达 ' + control)
+  }
+  assert.equal(await consent.isChecked(), false)
+  await reach(install)
+  await reach(consent)
+  await tab.keyboard.press('Space')
+  assert.ok(await consent.isChecked(), project.template + ' 未通过空格确认协议')
+  await reach(options, 'Shift+Tab')
+  await tab.keyboard.press('Enter')
+  await tab.locator('.erb-path').waitFor({ state: 'visible', timeout: 3000 })
+}
+
 const browser = await chromium.launch(process.platform === 'win32' ? { channel: 'msedge' } : {})
 try {
   const tab = await browser.newPage({
@@ -53,8 +136,10 @@ try {
   await tab.addScriptTag({ content: bundle.outputFiles.find((f) => f.path.endsWith('.js')).text })
   let count = 0
   const snapshots = []
+  const english = []
   for (const id of Object.keys(templateNames)) {
     const project = createProject(id)
+    let chinese
     for (const locale of ['zh-CN', 'en-US']) {
       project.locale = locale
       if (locale === 'en-US') {
@@ -93,7 +178,14 @@ try {
             scale: 'css',
             path: out + '/' + id + (locale === 'en-US' ? '-en' : '') + '.png',
           })
-          if (locale === 'en-US') continue
+          const masked = await tab.screenshot({ scale: 'css', style: maskText })
+          if (locale === 'en-US') {
+            const visual = await compareWelcome(tab, id, chinese, masked, image)
+            await keyboard(tab, project)
+            english.push({ id, ...visual, keyboard: true })
+            continue
+          }
+          chinese = masked
           if (!rebuild) {
             const baseline = await readFile(thumbs + '/' + id + '.webp')
             const delta = await tab.evaluate(
@@ -150,8 +242,9 @@ try {
       }
     }
   }
-  await writeFile(out + '/regression.json', JSON.stringify({ count, snapshots }, null, 2))
+  await writeFile(out + '/regression.json', JSON.stringify({ count, snapshots, english }, null, 2))
   assert.equal(count, 396)
+  assert.equal(english.length, 19)
   const long = createProject()
   long.variables.tagline = 'Long product name '.repeat(20)
   const issues = await tab.evaluate((p) => window.check(p), long)
@@ -188,7 +281,12 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    Object.keys(templateNames).length + ' 套模板，' + count / 2 + ' 页中英文双语、2× DPI 和长文案校验通过',
+    Object.keys(templateNames).length +
+      ' 套模板，' +
+      count / 2 +
+      ' 页中英文双语、2× DPI 和长文案校验通过，英文欢迎页视觉与键盘通过 ' +
+      english.length +
+      ' 套',
   )
 } finally {
   await browser.close()
