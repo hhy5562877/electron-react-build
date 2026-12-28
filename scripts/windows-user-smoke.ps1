@@ -6,9 +6,17 @@ $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($RunTests) {
     if ($admin) { throw '当前用户安装回归必须在非提权进程运行' }
-    $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
-    $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-    $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
+    $profileKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($identity.User.Value)"
+    $env:USERPROFILE = Get-ItemPropertyValue -LiteralPath $profileKey -Name ProfileImagePath
+    $env:HOME = $env:USERPROFILE
+    $env:USERNAME = $identity.Name.Split('\')[-1]
+    $env:HOMEDRIVE = Split-Path -Qualifier $env:USERPROFILE
+    $env:HOMEPATH = Split-Path -NoQualifier $env:USERPROFILE
+    $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
+    $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming'
+    $env:ELECTRON_BUILDER_CACHE = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache'
+    $env:ELECTRON_CACHE = Join-Path $env:LOCALAPPDATA 'electron\Cache'
+    $env:NPM_CONFIG_CACHE = Join-Path $env:LOCALAPPDATA 'npm-cache'
     $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
     $env:TMP = $env:TEMP
     New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
