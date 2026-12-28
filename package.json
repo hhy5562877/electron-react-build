@@ -64,7 +64,7 @@
     "package:studio:dist": "pnpm build && node scripts/package-studio.mjs --dist",
     "test:templates": "node --import tsx scripts/template-smoke.mjs",
     "test:nsis": "node --import tsx packages/nsis/smoke.mjs",
-    "test:ui": "node scripts/editor-smoke.mjs && node --import tsx scripts/renderer-smoke.mjs && node apps/desktop/smoke.mjs",
+    "test:ui": "node scripts/editor-smoke.mjs && node --import tsx scripts/renderer-smoke.mjs && node apps/desktop/smoke.mjs && node --import tsx scripts/onboarding-smoke.mjs",
     "test:native": "node native/smoke.mjs && node native/lifecycle.mjs && node --import tsx native/online-smoke.mjs",
     "start": "pnpm build && pnpm studio",
     "erb": "tsx packages/cli/index.ts",

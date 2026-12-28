@@ -59,18 +59,23 @@ Windows 可选数据文件在业务 package.json 的 `erb.components` 中声明�
 
 ## 首次启动引导
 
-构建器把 SDK、preload 和引导资源写入应用的 resources/erb。应用主进程在 `app.whenReady()` 之后、创建业务窗口之前调用 SDK。请在引导完成后再注册自动退出逻辑，避免关闭引导窗口时一并退出应用。
+构建器把 SDK、preload 和引导资源写入应用的 resources/erb。应用主进程在 `app.whenReady()` 之后、创建业务窗口之前调用 SDK。请在引导前监听所有窗口关闭事件，启动期间保持进程存活。否则唯一的引导窗口关闭时，Electron 会默认退出。
 
 ```js
 const { app, dialog } = require('electron')
 const { join } = require('node:path')
+let starting = true
+app.on('window-all-closed', () => {
+  if (!starting) app.quit()
+})
 
 app.whenReady().then(async () => {
   if (app.isPackaged) {
     const sdk = require(join(process.resourcesPath, 'erb', 'sdk.cjs'))
     await sdk.showOnboarding()
   }
-  createMainWindow()
+  await createMainWindow()
+  starting = false
 }).catch(() => {
   dialog.showErrorBox('启动失败', '请检查安装完整性。')
   app.quit()

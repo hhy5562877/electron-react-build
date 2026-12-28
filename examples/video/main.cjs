@@ -2,6 +2,12 @@
 const { app, BrowserWindow, dialog } = require('electron')
 const { join } = require('node:path')
 
+// 引导页可能是唯一窗口，主窗口接管前不触发默认退出。
+let starting = true
+app.on('window-all-closed', () => {
+  if (!starting) app.quit()
+})
+
 app
   .whenReady()
   .then(async () => {
@@ -17,7 +23,7 @@ app
     })
     main.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     main.webContents.on('will-navigate', (e) => e.preventDefault())
-    app.on('window-all-closed', () => app.quit())
+    starting = false
     await main.loadFile(join(__dirname, 'index.html'))
   })
   .catch(() => {

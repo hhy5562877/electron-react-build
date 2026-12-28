@@ -1,3 +1,4 @@
+- [2026-12-27 23:08] FIX: 修复首次引导关闭后示例应用提前退出的问题，增加真实窗口交接和重复启动回归 (Files: examples/video/main.cjs, examples/office/main.cjs, scripts/onboarding-smoke.mjs, package.json, doc/Build.md, doc/step/ERB/2.0.md, CHANGELOG)
 - [2026-12-27 22:56] FIX: 隔离正式签名配置，统一桌面测试临时路径并限制首次启动窗口等待时间 (Files: .github/workflows/installers.yml, apps/desktop/smoke.mjs, scripts/distribution-smoke.mjs, CHANGELOG)
 - [2026-12-27 22:46] FIX: 跨平台测试钩子按打包器定位资源目录，在临时 Linux 测试节点启用 Electron 用户命名空间沙箱 (Files: scripts/fixtures/after-pack.cjs, .github/workflows/installers.yml, CHANGELOG)
 - [2026-12-27 22:34] FEAT: ERB 2.0 候选版支持工程隔离与恢复、快速配置与专业编辑、模板复用、安装维护、构建诊断、离线工具和三端候选验收 (Files: apps/, packages/, native/, scripts/, .github/workflows/installers.yml, package.json, tsconfig.json, README.md, doc/, CHANGELOG)
