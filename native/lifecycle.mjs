@@ -24,7 +24,10 @@ if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('本
 const name = 'erb-test-' + randomBytes(8).toString('hex')
 const appId = 'org.example.' + name
 const guid = electronGuid(appId)
-const reg = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/reg.exe')
+const powershell = join(
+  process.env.SystemRoot ?? 'C:\\Windows',
+  'System32/WindowsPowerShell/v1.0/powershell.exe',
+)
 const key = 'HKCU\\Software\\' + guid
 const uninstallKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + guid
 const example = resolve(root, '../examples/video')
@@ -38,15 +41,23 @@ const uninstall = join(target, 'Uninstall ' + name + '.exe')
 
 /** @param {string} path @param {string} field */
 function registered(path, field) {
-  const result = spawnSync(reg, ['query', path, '/v', field, '/reg:64'], {
+  // reg.exe 的重定向输出依赖系统代码页，英文系统会丢失中文安装目录。
+  const query = [
+    "$ErrorActionPreference = 'Stop'",
+    '$value = [Microsoft.Win32.Registry]::GetValue($env:ERB_TEST_KEY, $env:ERB_TEST_FIELD, $null)',
+    'if ($null -ne $value) { [Console]::Write([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes([string]$value))) }',
+  ].join('; ')
+  const result = execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', query], {
+    env: {
+      ...process.env,
+      ERB_TEST_KEY: path.replace(/^HKCU\\/, 'HKEY_CURRENT_USER\\'),
+      ERB_TEST_FIELD: field,
+    },
     windowsHide: true,
-    encoding: 'utf8',
+    encoding: 'ascii',
     timeout: 15000,
   })
-  assert.ifError(result.error)
-  if (result.status === 1) return ''
-  assert.equal(result.status, 0)
-  return result.stdout.split('REG_SZ').at(-1)?.trim() ?? ''
+  return Buffer.from(result, 'base64').toString('utf16le')
 }
 
 /** @param {string} version */
