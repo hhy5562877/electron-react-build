@@ -1,10 +1,10 @@
-param([switch] $RunTests, [string] $NodePath)
+param([ValidateSet('nsis', 'host', 'lifecycle', 'online')] [string] $Stage, [string] $NodePath)
 
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if ($RunTests) {
+if ($Stage) {
     if ($admin) { throw '当前用户安装回归必须在非提权进程运行' }
     $profileKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($identity.User.Value)"
     $env:USERPROFILE = Get-ItemPropertyValue -LiteralPath $profileKey -Name ProfileImagePath
@@ -21,13 +21,12 @@ if ($RunTests) {
     $env:TMP = $env:TEMP
     New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
     Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
-    & $NodePath --import tsx packages/nsis/smoke.mjs
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & $NodePath native/smoke.mjs
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & $NodePath native/lifecycle.mjs
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & $NodePath --import tsx native/online-smoke.mjs
+    switch ($Stage) {
+        'nsis' { & $NodePath --import tsx packages/nsis/smoke.mjs }
+        'host' { & $NodePath native/smoke.mjs }
+        'lifecycle' { & $NodePath native/lifecycle.mjs }
+        'online' { & $NodePath --import tsx native/online-smoke.mjs }
+    }
     exit $LASTEXITCODE
 }
 
@@ -35,9 +34,13 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:ERB_HOSTED_RUNNER -ne 'github-hosted
     throw '仅限一次性 Windows 托管节点，本地请用 pnpm test:nsis 和 pnpm test:native'
 }
 $node = (Get-Command node.exe).Source
+$stages = @('nsis', 'host', 'lifecycle', 'online')
 if (-not $admin) {
-    & $PSCommandPath -RunTests -NodePath $node
-    exit $LASTEXITCODE
+    foreach ($test in $stages) {
+        & $PSCommandPath -Stage $test -NodePath $node
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    exit 0
 }
 
 # Hosted Windows runs the agent elevated. Keep the installer's privilege gate intact.
@@ -50,21 +53,32 @@ try {
     & icacls.exe $cache.FullName /grant "*$($user.SID.Value):(OI)(CI)M"
     if ($LASTEXITCODE -ne 0) { throw '临时构建目录不可写' }
     $credentials = [PSCredential]::new("$env:COMPUTERNAME\$name", $secret)
-    $stdout = Join-Path $env:RUNNER_TEMP 'erb-install.log'
-    $stderr = Join-Path $env:RUNNER_TEMP 'erb-install-error.log'
     $launch = @{
         FilePath = Join-Path $PSHOME 'pwsh.exe'
-        ArgumentList = @('-NoProfile', '-NonInteractive', '-File', "`"$PSCommandPath`"", '-RunTests', '-NodePath', "`"$node`"")
         WorkingDirectory = $env:GITHUB_WORKSPACE
         WindowStyle = 'Hidden'
         Credential = $credentials
         LoadUserProfile = $true
-        RedirectStandardOutput = $stdout
-        RedirectStandardError = $stderr
     }
-    $child = Start-Process @launch -PassThru -Wait
-    Get-Content -LiteralPath $stdout, $stderr
-    if ($child.ExitCode -ne 0) { throw "普通用户安装回归失败，退出码 $($child.ExitCode)" }
+    foreach ($test in $stages) {
+        Write-Output "正在执行 $test"
+        $stdout = Join-Path $env:RUNNER_TEMP "erb-$test.log"
+        $stderr = Join-Path $env:RUNNER_TEMP "erb-$test-error.log"
+        $arguments = @('-NoProfile', '-NonInteractive', '-File', "`"$PSCommandPath`"", '-Stage', $test, '-NodePath', "`"$node`"")
+        $child = Start-Process @launch -PassThru -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $child.WaitForExit(30000)) {
+            Write-Output "$test 已运行 $([int]$clock.Elapsed.TotalSeconds) 秒"
+            Get-Content -LiteralPath $stdout, $stderr -Tail 2
+            if ($clock.Elapsed.TotalMinutes -ge 12) {
+                $child.Kill($true)
+                throw "$test 超时"
+            }
+        }
+        $child.WaitForExit()
+        Get-Content -LiteralPath $stdout, $stderr
+        if ($child.ExitCode -ne 0) { throw "$test 失败，退出码 $($child.ExitCode)" }
+    }
 } finally {
     Remove-LocalUser -SID $user.SID
     $secret.Dispose()
