@@ -22,7 +22,7 @@ fields 声明的字符串属性会出现在属性面板。组件通过 onAction(
 ## 数据与动作
 
 - 文本可使用 `{{app.name}}`、`{{app.version}}`、`{{app.appId}}`、`{{tagline}}`。项目 variables 还可以声明其他字符串。填充色和前景色使用 primary 跟随品牌色。
-- 在交互页为复选框等配置条件变量。流程可读取 agreed、desktopShortcut、autoLaunch 和自定义布尔值。autoLaunch 目前只提供条件状态，操作系统登录项由业务应用管理。
+- 在交互页为复选框等配置条件变量。流程可读取 agreed、desktopShortcut、autoLaunch 和自定义布尔值。Windows 托管安装器支持按安装范围写入自启项，详见 [NSIS 说明](NSIS.md)。模拟预览不会修改系统登录项。
 - defineAction 接受固定 id 和异步 run 函数。参数含 project、只读 values 和 simulation。返回 true 或 false 选择流程出口。处理失败时返回 false，不向用户输出底层错误。扩展只在受限页面环境中执行。
 - 依赖节点引用已注册动作。Windows 原生安装器仅支持白名单静态数据选装。第三方可执行依赖需要在受信任的业务构建中单独提供 NSIS include，按业务版本检查、验证可信来源并处理失败，不能通过 .erb 下发或执行。使用可选数据时自定义 include 互斥。
 - defineTemplate 接收 id、version、create。create 必须返回带稳定页面标识的完整新工程。精简配置写入同名 template 与准确的 templateVersion。可通过 createProject('modern') 创建基础工程后修改，新模板的 template 和 templateVersion 必须和注册信息一致。

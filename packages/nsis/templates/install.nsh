@@ -107,7 +107,9 @@ Function erbPrepare
       StrCpy $erbDesktop "${ERB_DESKTOP}"
       ${If} $erbUpgrade == 1
         !insertmacro setLinkVars
-        ${IfNot} ${FileExists} "$oldDesktopLink"
+        ${If} ${FileExists} "$oldDesktopLink"
+          StrCpy $erbDesktop 1
+        ${Else}
           StrCpy $erbDesktop 0
         ${EndIf}
       ${EndIf}
@@ -192,6 +194,57 @@ Function erbRegister
   done:
 FunctionEnd
 
+; A restart after commit must replay the recorded intent, even if the recovery
+; package was launched with a different --no-desktop-shortcut option.
+Function erbCompleteRegistration
+  ReadRegStr $0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ReadINIStr $1 "$erbDestination\${ERB_MARK}" owner guid
+  StrCpy $appExe "$erbDestination\${APP_EXECUTABLE_FILENAME}"
+  ${If} $0 != $erbDestination
+  ${OrIf} $1 != "${APP_GUID}"
+  ${OrIfNot} ${FileExists} "$appExe"
+    !insertmacro erbFail 13
+  ${EndIf}
+  ReadRegStr $erbDesktop SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" ERB_DesktopShortcut
+  ${If} $erbDesktop != "0"
+  ${AndIf} $erbDesktop != "1"
+    !insertmacro erbFail 13
+  ${EndIf}
+  !insertmacro setLinkVars
+  ClearErrors
+  StrCpy $keepShortcuts "false"
+  !insertmacro addStartMenuLink $keepShortcuts
+  !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
+    ${IfNot} ${FileExists} "$newStartMenuLink"
+      !insertmacro erbFail 5
+    ${EndIf}
+  !endif
+  ${If} $erbDesktop == 1
+    ClearErrors
+    CreateShortCut "$newDesktopLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+    ${If} ${Errors}
+      !insertmacro erbFail 5
+    ${EndIf}
+    WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+  ${Else}
+    ReadRegStr $0 SHELL_CONTEXT "${ERB_TX}\Install" ERB_DesktopShortcut
+    ${If} $0 == 1
+      ClearErrors
+      Delete "$oldDesktopLink"
+      ${If} ${Errors}
+        !insertmacro erbFail 5
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  !ifmacrodef registerFileAssociations
+    ClearErrors
+    !insertmacro registerFileAssociations
+    ${If} ${Errors}
+      !insertmacro erbFail 5
+    ${EndIf}
+  !endif
+FunctionEnd
+
 Section "install" ERB_SECTION
   Call erbPrepare
   Call erbBegin
@@ -235,19 +288,6 @@ Section "install" ERB_SECTION
   !endif
   WriteRegStr SHELL_CONTEXT "${ERB_TX}" Phase "committed"
   IfErrors failed
-  StrCpy $keepShortcuts "false"
-  !insertmacro addStartMenuLink $keepShortcuts
-  ${If} $erbDesktop == 1
-    !insertmacro addDesktopLink $keepShortcuts
-  ${ElseIf} $erbUpgrade == 1
-    ReadRegStr $0 SHELL_CONTEXT "${ERB_TX}\Install" ERB_DesktopShortcut
-    ${If} $0 == 1
-      Delete "$oldDesktopLink"
-    ${EndIf}
-  ${EndIf}
-  !ifmacrodef registerFileAssociations
-    !insertmacro registerFileAssociations
-  !endif
   Call erbRecover
   !insertmacro erbRelease
   SetErrorLevel 0

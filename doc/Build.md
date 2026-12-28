@@ -90,7 +90,7 @@ app.whenReady().then(async () => {
 | --- | --- | --- |
 | Windows x64 | release/win | 品牌 Setup.exe、NSIS 内包及 blockmap |
 | macOS Intel 或 Apple 芯片 | release/mac | 当前架构的 DMG 和 ZIP，背景使用 PNG 或 JPEG |
-| Linux x64 | release/linux | AppImage |
+| Linux x64 或 ARM64 | release/linux | 当前架构的 AppImage，使用 `--format AppImage,deb` 同时构建 DEB |
 
 Windows 需要 Visual Studio C++ x64 Build Tools 和 Windows SDK，首次构建需准备 WebView2 SDK。双击品牌安装器只依赖包内文件，缺 WebView2 Runtime 时显示原生向导。内包和外壳均走 electron-builder 签名配置。未配置证书可生成未签名调试包。正式发布建议启用 forceCodeSigning，签名失败时不交付新外壳。macOS 正式分发应另配签名与公证。所有凭据通过构建环境注入。
 

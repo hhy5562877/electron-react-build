@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "光帧视频 · ERB 独立应用示例",
   "main": "main.cjs",
-  "author": "HHY",
+  "author": "hhy5562877 <1763846956@qq.com>",
+  "homepage": "https://github.com/hhy5562877/electron-react-build",
   "private": true,
   "devDependencies": {
     "electron": "45.6.1"

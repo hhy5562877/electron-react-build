@@ -1,6 +1,8 @@
-# ERB 1.0 接口
+# ERB 2.0 候选版接口
 
 ## 独立 Node API
+
+构建、检查和诊断共用架构选择规则。命令行参数或 Node API 的 `arch` 优先，其次读取同目标的工程配置，最后在 macOS 与 Linux 目标按 Node.js 进程选取 arm64 或 x64。Windows 只支持 x64。此前在 Linux ARM64 节点生成 x64 包的工程应显式传入 `--x64`。
 
 2.0 候选版扩展了 Node API。新增 `doctor(options?)`、`inspect(options?)`、`analyze(options?)`、`previewMigration(options?)` 和 `prepareTools({from?})`。参数、诊断结果与离线 SDK 约束见 [CLI 契约](CLI.md)。这些接口仅在本地执行，无 HTTP 路由。预检读取应用元数据，实际构建只应在受信任的工程中运行。
 

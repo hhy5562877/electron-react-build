@@ -27,6 +27,7 @@ struct Product {
     bool machine{}, managed{}, uninstall{};
     HKEY hive() const { return machine ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER; }
     wstring setting(const wstring& key) const;
+    wstring desktopChoice() const;
     wstring recoveryPath() const;
     bool enoughSpace(const wstring& path) const;
     bool load();

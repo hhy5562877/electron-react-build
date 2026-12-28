@@ -167,6 +167,74 @@ try {
   await page.locator('.file-state').filter({ hasText: '演示 工程.erb' }).waitFor()
   assert.equal(await page.getByLabel('应用名称', { exact: true }).inputValue(), '办公工程草稿')
   console.log('快速配置切换应用、另存、撤销隔离和原工程草稿恢复通过')
+
+  const secondDir = await mkdtemp(join(scratch, 'office-'))
+  const secondFile = join(secondDir, '分支设计.erb')
+  const secondApp = { ...initial.app, name: '同标识分支', version: '7.0.1' }
+  await writeFile(
+    join(secondDir, 'package.json'),
+    JSON.stringify({
+      name: 'office-branch',
+      productName: secondApp.name,
+      version: secondApp.version,
+      build: { appId: secondApp.appId },
+    }),
+  )
+  await app.evaluate(
+    ({ dialog }, { dir, target }) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: target })
+    },
+    { dir: secondDir, target: secondFile },
+  )
+  await page.getByRole('button', { name: '读取 Electron 应用' }).click()
+  await page.locator('.quick-form input[value="7.0.1"]').waitFor()
+  await page.keyboard.press('Control+s')
+  await page.locator('.file-state').filter({ hasText: '文件已载入' }).waitFor()
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), initial, '同标识跨目录不得覆盖原工程')
+  assert.deepEqual(JSON.parse(await readFile(secondFile, 'utf8')).app, secondApp)
+  assert.ok(await page.getByTitle('撤销', { exact: true }).isDisabled())
+
+  const invalid = structuredClone(initial)
+  const missing = join(scratch, '缺少扩展.erb')
+  Object.assign(
+    invalid.flow.nodes.find((n) => n.kind === 'check'),
+    { kind: 'action', key: 'unregistered' },
+  )
+  await writeFile(missing, JSON.stringify(invalid))
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+  }, missing)
+  await page.getByTitle('打开工程', { exact: true }).click()
+  await page.locator('.file-state').filter({ hasText: '缺少扩展.erb' }).waitFor()
+  await page.getByRole('button', { name: '安装选项', exact: true }).click()
+  assert.ok(await page.getByRole('button', { name: '交互预览' }).isDisabled())
+  assert.ok(await page.getByRole('button', { name: '构建安装包' }).isDisabled())
+  await page.locator('.quick-form [role=alert]').filter({ hasText: '请绑定已注册动作' }).waitFor()
+
+  await app.evaluate(
+    ({ dialog }, { secondDir, secondFile }) => {
+      dialog.showOpenDialog = async (_parent, opts) => ({
+        canceled: false,
+        filePaths: [opts.properties.includes('openDirectory') ? secondDir : secondFile],
+      })
+      dialog.showSaveDialog = async () => {
+        throw Error('同目录应用应原位保存')
+      }
+    },
+    { secondDir, secondFile },
+  )
+  await page.getByTitle('打开工程', { exact: true }).click()
+  await page.locator('.file-state').filter({ hasText: '分支设计.erb' }).waitFor()
+  await page.getByRole('button', { name: '选择应用', exact: true }).click()
+  await page.getByLabel('应用名称', { exact: true }).fill('准备重新读取')
+  await page.getByRole('button', { name: '读取 Electron 应用' }).click()
+  await page.locator('.quick-form input[value="同标识分支"]').waitFor()
+  await page.getByLabel('应用名称', { exact: true }).fill('分支原位保存')
+  await page.keyboard.press('Control+s')
+  await page.locator('.file-state').filter({ hasText: '文件已载入' }).waitFor()
+  assert.equal(JSON.parse(await readFile(secondFile, 'utf8')).app.name, '分支原位保存')
+  console.log('同标识跨目录另存、同目录原位保存与快速配置未注册动作拦截通过')
 } finally {
   try {
     await app?.close()

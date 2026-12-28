@@ -121,7 +121,7 @@ pnpm erb build --project examples/office/erb.json --win
 | --- | --- | --- | --- |
 | Windows x64 | `--win` | `release/win/` 下的 Setup、NSIS 和 blockmap | 安装前，当前用户或全机安装 |
 | macOS | `--mac` | `release/mac/` 下的 DMG、ZIP，架构跟随构建机 | 接入 SDK 后首次启动 |
-| Linux，默认 x64 | `--linux` | `release/linux/` 下的 AppImage，可选 DEB、ZIP | 接入 SDK 后首次启动 |
+| Linux x64、arm64 | `--linux` | `release/linux/` 下的 AppImage，默认跟随 Node.js 架构，可选 DEB、ZIP | 接入 SDK 后首次启动 |
 
 ## 接入已有 Electron 应用
 

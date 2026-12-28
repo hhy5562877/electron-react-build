@@ -4,6 +4,22 @@ Var erbStage
 Var erbUpgrade
 Var erbWindow
 
+; Recovery must use the declarations of the interrupted installer. A bare
+; separator distinguishes an explicit empty association set from a legacy log.
+!ifdef ERB_ASSOCIATIONS
+  !define ERB_TX_CLASSES "${ERB_ASSOCIATIONS}"
+!else
+  !define ERB_TX_CLASSES "|"
+!endif
+!ifdef DO_NOT_CREATE_START_MENU_SHORTCUT
+  !define ERB_TX_MENU "-"
+!else ifdef MENU_FILENAME
+  !define ERB_TX_MENU "+${MENU_FILENAME}"
+!else
+  !define ERB_TX_MENU "+"
+!endif
+!define ERB_TX_ID "${APP_ID}|${APP_EXECUTABLE_FILENAME}|${SHORTCUT_NAME}|${ERB_TX_MENU}"
+
 !macro erbProgress step
   StrCpy $0 $erbWindow
   System::Call 'user32::GetClassNameW(p r0, w .r1, i 128)i.r2'
@@ -50,8 +66,12 @@ Function erbBegin
   ClearErrors
   WriteRegStr SHELL_CONTEXT "${ERB_TX}" Path "$erbDestination"
   WriteRegStr SHELL_CONTEXT "${ERB_TX}" Upgrade "$erbUpgrade"
+  WriteRegStr SHELL_CONTEXT "${ERB_TX}" Identity "${ERB_TX_ID}"
+  WriteRegStr SHELL_CONTEXT "${ERB_TX}" Associations "${ERB_TX_CLASSES}"
+  IfErrors beginFailed
   WriteRegStr SHELL_CONTEXT "${ERB_TX}" Phase "staging"
   ${If} ${Errors}
+    beginFailed:
     !insertmacro erbFail 5
   ${EndIf}
   ${If} $erbUpgrade == "1"
@@ -75,8 +95,24 @@ Function erbRecover
   ${If} $R1 != $erbDestination
     !insertmacro erbFail 1618
   ${EndIf}
+  ReadRegStr $0 SHELL_CONTEXT "${ERB_TX}" Identity
+  ReadRegStr $1 SHELL_CONTEXT "${ERB_TX}" Associations
+  ${If} $0 == ""
+  ${AndIf} $1 == ""
+    ; Old logs had no class list. Never discard claims we cannot account for.
+    EnumRegValue $0 SHELL_CONTEXT "${ERB_TX}\Claims" 0
+    ReadRegStr $1 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" ERB_Associations
+    ${If} $0 != ""
+    ${OrIf} $1 != ""
+      !insertmacro erbFail 87
+    ${EndIf}
+  ${ElseIf} $0 != "${ERB_TX_ID}"
+  ${OrIf} $1 != "${ERB_TX_CLASSES}"
+    !insertmacro erbFail 87
+  ${EndIf}
   SetOutPath "$TEMP"
   ${If} $R0 == "committed"
+    Call erbCompleteRegistration
     !insertmacro erbDeleteOwned "$erbBackup"
   ${ElseIf} $R0 == "switching"
   ${OrIf} $R0 == "registering"

@@ -3,6 +3,7 @@ import { FolderOpen, Play, Package, ArrowRight, Settings2, Check } from 'lucide-
 import type { Editor } from '../../packages/editor/useEditor.ts'
 import { Asset } from '../../packages/editor/Inspector.tsx'
 import { applyTemplate, templateNames } from '../../packages/templates/index.ts'
+import { actions } from '../../packages/plugin-sdk/index.ts'
 import { validateProject } from '../../packages/schema/index.ts'
 import { Installer } from '../../packages/renderer/Installer.tsx'
 import { capabilities } from '../../packages/renderer/lifecycle.ts'
@@ -63,7 +64,7 @@ export default function Quick({ editor: e, show }: { editor: Editor; show: (moda
     autoLaunch: capabilities(p).autoLaunch,
     desktopShortcut: p.installation?.desktopShortcut !== false,
   }
-  const issues = validateProject(p)
+  const issues = validateProject(p, [...actions.keys()])
   const steps = ['选择应用', '模板', '品牌', '安装选项']
   return (
     <main className="quick">

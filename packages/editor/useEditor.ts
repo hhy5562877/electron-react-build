@@ -149,7 +149,10 @@ export function useEditor() {
     }
   }
   async function readBusiness(app: BusinessApp) {
-    const same = app.app.appId === p.app.appId && (!business || business.directory === app.directory)
+    const appKey = 'app:' + app.directory + ':' + app.app.appId
+    // 直接打开工程时尚未绑定应用，只有同目录的同标识应用才能沿用原文件。
+    const directory = business?.directory ?? doc?.file.replace(/[\\/][^\\/]+$/, '')
+    const same = app.app.appId === p.app.appId && (directory === app.directory || keyName === appKey)
     const next = {
       ...p,
       app: app.app,
@@ -160,7 +163,7 @@ export function useEditor() {
       setBusiness(app)
       commit(next)
     } else {
-      await switchFile(next, 'app:' + app.directory + ':' + app.app.appId, undefined, app)
+      await switchFile(next, appKey, undefined, app)
     }
   }
   async function write(as = false) {

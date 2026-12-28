@@ -77,7 +77,7 @@ struct Host {
             L",\"recovering\":" + (product.recoveryPath().empty() ? L"false" : L"true") +
             L",\"installedVersion\":" + quoted(wstring_view(product.setting(L"ERB_Version"))) +
             L",\"autoLaunch\":" + quoted(wstring_view(product.setting(L"ERB_AutoLaunch"))) +
-            L",\"desktopShortcut\":" + quoted(wstring_view(product.setting(L"ERB_DesktopShortcut"))) +
+            L",\"desktopShortcut\":" + quoted(wstring_view(product.desktopChoice())) +
             L",\"requiredMB\":" + std::to_wstring(product.requiredMB) +
             L",\"components\":" + choices(product) +
             L",\"installed\":" + (hasApp(path, product) ? L"true" : L"false") +

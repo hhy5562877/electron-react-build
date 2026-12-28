@@ -139,6 +139,19 @@ wstring Product::setting(const wstring& name) const {
     return readSetting(hive(), L"Software\\" + guid, name);
 }
 
+wstring Product::desktopChoice() const {
+    const auto saved = setting(L"ERB_DesktopShortcut");
+    if (!saved.empty() || !managed || uninstall || setting(L"InstallLocation").empty()) return saved;
+    // Older managed installers only persisted ShortcutName. Use the same
+    // per-scope desktop as NSIS to preserve a deleted link on upgrade.
+    auto name = setting(L"ShortcutName");
+    if (name.empty()) name = exe.substr(0, exe.size() - 4);
+    const auto desktop = knownFolder(machine ? FOLDERID_PublicDesktop : FOLDERID_Desktop);
+    if (desktop.empty() || name.find_first_of(L"\\/:*?\"<>|") != wstring::npos) return L"0";
+    const auto attrs = GetFileAttributesW((desktop + L"\\" + name + L".lnk").c_str());
+    return attrs != invalidFile && !(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ? L"1" : L"0";
+}
+
 wstring Product::existing() const {
     const auto pending = recoveryPath();
     if (!pending.empty()) return pending;

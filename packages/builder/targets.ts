@@ -15,7 +15,7 @@ export interface TargetPlan {
 export function resolveTarget(target: Target, arch?: Architecture, formats?: string[]): TargetPlan {
   if (typeof target !== 'string' || !Object.hasOwn(targets, target)) throw Error('不支持的构建平台')
   const spec = targets[target]
-  const cpu = arch === undefined ? (target === 'mac' && process.arch === 'arm64' ? 'arm64' : 'x64') : arch
+  const cpu = arch === undefined ? (target !== 'win' && process.arch === 'arm64' ? 'arm64' : 'x64') : arch
   if (cpu !== 'x64' && cpu !== 'arm64') throw Error('架构仅支持 x64 或 arm64')
   if (target === 'win' && cpu !== 'x64') throw Error('Windows 安装宿主仅支持 x64 架构')
   const requested = formats === undefined ? spec.defaults : formats

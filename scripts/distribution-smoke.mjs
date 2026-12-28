@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import {
   access,
   cp,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
@@ -126,6 +127,66 @@ async function studio() {
   })
   console.log('Studio 发行包解压、体积、哈希、许可及真实窗口通过')
 }
+async function exerciseOnboarding(file, profile) {
+  await open(file, profile, async (app, page) => {
+    assert.equal(await app.evaluate(({ app }) => app.getVersion()), '1.0.0')
+    await page.getByRole('checkbox').check()
+    const [next] = await Promise.all([
+      app.waitForEvent('window', { timeout: 20000 }),
+      page.getByRole('button', { name: '开始使用' }).click(),
+    ])
+    await next.getByRole('heading', { name: '光帧视频' }).waitFor({ timeout: 20000 })
+  })
+  await checkInstalled(file, profile, '1.0.0')
+}
+
+async function checkInstalled(file, profile, version) {
+  await open(file, profile, async (app, page) => {
+    assert.equal(await app.evaluate(({ app }) => app.getVersion()), version)
+    await page.getByRole('heading', { name: '光帧视频' }).waitFor({ timeout: 10000 })
+  })
+}
+
+// 仅在一次性 GitHub Ubuntu 节点操作系统包，禁止替换机器原有应用。
+async function systemDeb(upgrade) {
+  assert.equal(platform, 'linux')
+  assert.equal(process.env.GITHUB_ACTIONS, 'true')
+  assert.equal(process.env.ERB_HOSTED_RUNNER, 'github-hosted')
+  const id = 'erb-video-demo'
+  const executable = '/usr/bin/' + id
+  const query = () => spawnSync('dpkg-query', ['-W', '-f=${Status} ${Version}', id], { encoding: 'utf8' })
+  const field = (file, key) => run('dpkg-deb', ['-f', file, key], { encoding: 'utf8' }).trim()
+  const original = await realpath(await one('examples/video/release/linux', '.deb'))
+  const versions = [
+    [original, '1.0.0'],
+    [upgrade, '1.0.1'],
+  ]
+  for (const [file, version] of versions) {
+    assert.equal(field(file, 'Package'), id)
+    assert.equal(field(file, 'Version'), version)
+    assert.equal(field(file, 'Architecture'), process.arch === 'arm64' ? 'arm64' : 'amd64')
+  }
+  assert.equal(query().status, 1, '系统中已有示例包或查询失败')
+  await assert.rejects(lstat(executable), { code: 'ENOENT' })
+  const sudo = (...args) => run('sudo', ['-n', ...args], { stdio: 'inherit', timeout: 240000 })
+  let binary
+  try {
+    for (const [file, version] of versions) {
+      sudo('apt-get', 'install', '--no-install-recommends', '--no-remove', '-y', file)
+      assert.equal(query().stdout, 'install ok installed ' + version)
+      binary = await realpath(executable)
+      assert.ok(binary.startsWith('/opt/') && basename(binary) === id)
+      if (version === '1.0.0') await exerciseOnboarding(binary, 'deb')
+      else await checkInstalled(binary, 'deb', version)
+    }
+  } finally {
+    if (query().status === 0) sudo('dpkg', '--purge', id)
+  }
+  assert.equal(query().status, 1)
+  for (const path of [binary, executable]) await assert.rejects(lstat(path), { code: 'ENOENT' })
+  console.log('DEB 系统安装、首次引导、重复启动、升级至 1.0.1 和卸载通过')
+}
+
 async function onboarding() {
   const dir = join(work, 'application')
   await mkdir(dir)
@@ -153,17 +214,7 @@ async function onboarding() {
     run(image, ['--appimage-extract'], { cwd: dir, maxBuffer: 8 * 1024 * 1024 })
     file = join(dir, 'squashfs-root', 'erb-video-demo')
   }
-  await open(file, 'video', async (app, page) => {
-    await page.getByRole('checkbox').check()
-    const [next] = await Promise.all([
-      app.waitForEvent('window', { timeout: 20000 }),
-      page.getByRole('button', { name: '开始使用' }).click(),
-    ])
-    await next.getByRole('heading', { name: '光帧视频' }).waitFor({ timeout: 20000 })
-  })
-  await open(file, 'video', async (_app, page) => {
-    await page.getByRole('heading', { name: '光帧视频' }).waitFor({ timeout: 10000 })
-  })
+  await exerciseOnboarding(file, 'video')
   const fixture = join(work, 'fixture')
   await mkdir(fixture)
   for (const filename of ['main.cjs', 'index.html', 'package.json', 'erb.json']) {
@@ -180,23 +231,22 @@ async function onboarding() {
       )
   }
   const { build } = await import('../lib/cli/api.js')
+  const deb = platform === 'linux' && process.env.ERB_TEST_SYSTEM_DEB === '1'
   const upgraded = await build({
     appDir: fixture,
     project: join(fixture, 'erb.json'),
-    arch: process.arch,
-    formats: ['dir'],
+    formats: [deb ? 'deb' : 'dir'],
   })
+  assert.equal(upgraded.arch, process.arch)
   assert.ok(upgraded.appOutDir)
   await rm(dir, { recursive: true })
   await cp(upgraded.appOutDir, dir, { recursive: true, verbatimSymlinks: true })
   const replaced = platform === 'darwin' ? await macBinary(dir) : join(dir, 'erb-video-demo')
-  await open(replaced, 'video', async (app, page) => {
-    assert.equal(await app.evaluate(({ app }) => app.getVersion()), '1.0.1')
-    await page.getByRole('heading', { name: '光帧视频' }).waitFor({ timeout: 10000 })
-  })
+  await checkInstalled(replaced, 'video', '1.0.1')
   await rm(dir, { recursive: true })
   await assert.rejects(access(replaced), { code: 'ENOENT' })
   console.log('示例首次引导、重复启动、升级到 1.0.1 后跳过引导和移除通过')
+  if (deb) await systemDeb(await one(upgraded.outputDir, '.deb'))
 }
 try {
   await studio()

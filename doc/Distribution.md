@@ -12,7 +12,11 @@
 | macOS x64、arm64 | DMG、ZIP      | 解压 ZIP，启动设计器，挂载示例 DMG 安装到隔离目录    |
 | Linux x64、arm64 | AppImage、DEB | 解压 DEB，启动设计器，将示例 AppImage 展开到隔离目录 |
 
-运行 `node scripts/distribution-smoke.mjs <候选目录名>` 复核实际归档、SHA-256、设计画布和许可文件。仅一个候选时可省略参数。macOS、Linux 还需先运行 `pnpm build:cli` 和 `pnpm erb build --project examples/video/erb.json`，ARM64 构建机需加 `--arm64`。上述两端验证示例首次引导、重复启动、升级至 1.0.1 和隔离目录移除。Linux 无桌面环境可使用 `xvfb-run -a`。目录替换测试未覆盖系统包管理器卸载或生产更新服务器。
+运行 `node scripts/distribution-smoke.mjs <候选目录名>` 复核实际归档、SHA-256、设计画布和许可文件。仅一个候选时可省略参数。macOS、Linux 还需先运行 `pnpm build:cli` 和 `pnpm erb build --project examples/video/erb.json`。上述两端验证示例首次引导、重复启动、升级至 1.0.1 和隔离目录移除。Linux 无桌面环境可使用 `xvfb-run -a`。本地目录替换测试不连接生产更新服务器。
+
+仅在一次性 GitHub 托管节点执行额外的系统检查。Linux 构建两版示例 DEB，检查包名、版本及系统架构，使用 APT 安装与升级，验证窗口和引导状态，再用 dpkg 清除示例并检查程序和启动链接。Windows 使用非管理员测试账户执行真实安装回归，结束后删除该账户。本机以普通用户执行 `pnpm test:nsis` 和 `pnpm test:native` 即可。
+
+`pnpm test:cli` 对 npm、pnpm 独立项目分别计时，包含安装依赖后环境检查、初始化、配置检查及首次生成业务预览并读取校验，超过 300 秒失败。该指标不包含下载依赖或人工操作。
 
 ## 发布控制
 

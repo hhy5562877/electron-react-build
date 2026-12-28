@@ -8,6 +8,23 @@ import { createInstaller, loadProject, resolveTarget } from './index.ts'
 import { resolveOutput, validateOutput } from './output.ts'
 import { addInstallerResources } from './packager.ts'
 
+test('Linux 和 macOS 默认跟随构建进程架构，显式架构优先，Windows 固定为 x64', (t) => {
+  const original = process.arch
+  t.after(() => {
+    Object.defineProperty(process, 'arch', { value: original })
+  })
+  for (const arch of ['arm64', 'x64'] as const) {
+    Object.defineProperty(process, 'arch', { value: arch })
+    const override = arch === 'arm64' ? 'x64' : 'arm64'
+    for (const target of ['linux', 'mac'] as const) {
+      assert.equal(resolveTarget(target).arch, arch, target)
+      assert.equal(resolveTarget(target, override).arch, override, target)
+    }
+    assert.equal(resolveTarget('win').arch, 'x64')
+    assert.throws(() => resolveTarget('win', 'arm64'), /x64/)
+  }
+})
+
 test('架构和格式按目标平台校验，拒绝重复格式与 dir 混用', () => {
   assert.deepEqual(resolveTarget('linux', 'arm64', ['appimage', 'deb', 'zip']), {
     target: 'linux',

@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | `--win` | x64 | nsis | zip、dir |
 | `--mac` | x64、arm64，默认跟随 Node.js 进程架构 | dmg、zip | dir |
-| `--linux` | x64、arm64，默认 x64 | AppImage | deb、zip、dir |
+| `--linux` | x64、arm64，默认跟随 Node.js 进程架构 | AppImage | deb、zip、dir |
 
 在仓库根目录验证示例时运行以下命令。指定 `--format` 会替换默认格式，多个名称使用英文逗号连接。也可以在已安装 CLI 的业务项目中通过 `erb` 执行。
 

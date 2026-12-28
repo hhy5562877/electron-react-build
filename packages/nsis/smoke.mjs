@@ -52,6 +52,14 @@ function value(key, field) {
   return result.stdout.split('REG_SZ').at(-1)?.trim() ?? ''
 }
 
+function forgetDesktopChoice() {
+  const result = spawnSync(reg, ['delete', key, '/v', 'ERB_DesktopShortcut', '/f', '/reg:64'], {
+    windowsHide: true,
+    timeout: 10000,
+  })
+  assert.equal(result.status, 0)
+}
+
 /** @param {string} dir @param {'failure'|'interrupt'|'native'} fixture */
 async function instrument(dir, fixture) {
   await exportNsis(dir)
@@ -65,6 +73,8 @@ async function instrument(dir, fixture) {
       ['between', 'Rename "$erbDestination" "$erbBackup"'],
       ['switched', 'Rename "$erbStage" "$erbDestination"'],
       ['registered', 'Call erbRegister'],
+      ['claimed', '!insertmacro erbAfterRegister'],
+      ['committed', 'WriteRegStr SHELL_CONTEXT "${ERB_TX}" Phase "committed"'],
     ]) {
       assert.ok(source.includes(statement))
       source = source.replace(
@@ -107,7 +117,7 @@ async function instrument(dir, fixture) {
 }
 
 /** @param {string} version @param {'user'|'machine'} [scope] @param {'failure'|'interrupt'|'native'} [fixture] */
-async function make(version, scope = 'user', fixture) {
+async function make(version, scope = 'user', fixture, withAssociations = true) {
   const dir = join(work, version + scope)
   const packed = join(dir, 'packed')
   await mkdir(join(packed, 'resources/erb'), { recursive: true })
@@ -151,8 +161,8 @@ async function make(version, scope = 'user', fixture) {
         mode: fixture ? 'custom' : 'managed',
         scope,
         rollback: true,
-        protocols: [name],
-        fileExtensions: [ext],
+        protocols: withAssociations ? [name] : [],
+        fileExtensions: withAssociations ? [ext] : [],
         hooks: 'hooks.nsh',
         requires: scope === 'machine' ? ['vcRuntimeX64', 'webview2'] : [],
         allowDowngrade: false,
@@ -235,7 +245,21 @@ async function interrupt(installer, stage, extra) {
 async function nativeWizard(installer) {
   const out = join(work, 'Setup.exe')
   const html = join(work, 'empty.html')
-  await writeFile(html, '<!doctype html><title>Test</title>')
+  await writeFile(
+    html,
+    [
+      '<!doctype html><title>Test</title><script>',
+      'const host = window.chrome.webview',
+      'host.addEventListener("message", ({data}) => {',
+      '  if (data.phase === "ready") {',
+      '    const expected = data.installedVersion === "1.0.3" ? "1" : "0"',
+      '    host.postMessage(data.desktopShortcut !== expected ? "close" : expected === "1" ? "install" : "install-no-desktop")',
+      '  } else if (["success", "error"].includes(data.phase)) host.postMessage("close")',
+      '})',
+      'host.postMessage("ready")',
+      '</script>',
+    ].join('\n'),
+  )
   const pack = fileURLToPath(new URL('../../native/pack.mjs', import.meta.url))
   const result = spawnSync(
     process.execPath,
@@ -259,6 +283,17 @@ async function nativeWizard(installer) {
   )
   assert.ifError(result.error)
   assert.equal(result.status, 0, result.stderr)
+  for (const selected of ['1', '0']) {
+    forgetDesktopChoice()
+    if (selected === '0') await rm(shortcut)
+    const branded = spawnSync(out, [], { cwd: work, windowsHide: true, timeout: 30000 })
+    assert.ifError(branded.error)
+    assert.equal(branded.status, 0)
+    assert.equal(value(key, 'ERB_DesktopShortcut'), selected, '品牌页未识别旧版桌面快捷方式')
+    assert.equal(value(key, 'SmokeNative'), '')
+    if (selected === '1') assert.equal(await realpath(shortcut), shortcut)
+    else await assert.rejects(realpath(shortcut))
+  }
   execute(out, ['--native'])
   assert.equal(value(key, 'SmokeNative'), '1')
   assert.equal(await readFile(app, 'utf8'), '1.0.4')
@@ -271,6 +306,7 @@ try {
   const broken = await make('1.0.2', 'user', 'failure')
   const paused = await make('1.0.3', 'user', 'interrupt')
   const wizard = await make('1.0.4', 'user', 'native')
+  const incompatible = await make('1.0.5', 'user', undefined, false)
   await make('1.0.0', 'machine')
   assert.equal(value(key, 'InstallLocation'), '')
   assert.equal(value(arp, 'DisplayVersion'), '')
@@ -286,6 +322,17 @@ try {
   assert.equal(value(scheme, 'ERB_Owner'), '')
   assert.equal(value(fileType, 'ERB_Owner'), '')
   assert.equal(value(key, 'InstallLocation'), '')
+  await interrupt(paused, 'claimed', ['/D=' + target])
+  execute(incompatible, [], 87)
+  assert.equal(value(transaction, 'Phase'), 'registering')
+  assert.equal(value(scheme, 'ERB_Owner'), guid)
+  assert.equal(value(fileType, 'ERB_Owner'), guid)
+  execute(first, ['--missing-runtime=1'], 1150)
+  assert.equal(value(transaction, 'Phase'), '')
+  assert.equal(value(scheme, 'ERB_Owner'), '')
+  assert.equal(value(fileType, 'ERB_Owner'), '')
+  assert.equal(value(key, 'InstallLocation'), '')
+  await assert.rejects(realpath(app))
   await interrupt(paused, 'staging', ['/D=' + target])
   execute(first, ['--erb-samples=1'])
   assert.equal(await readFile(app, 'utf8'), '1.0.0')
@@ -297,6 +344,7 @@ try {
   execute(first, ['--erb-desktop=1'])
   assert.equal(value(key, 'ERB_DesktopShortcut'), '1')
   assert.equal(await realpath(shortcut), shortcut)
+  forgetDesktopChoice()
   execute(second, ['--updated'])
   assert.equal(value(key, 'ERB_DesktopShortcut'), '1')
   assert.equal(await realpath(shortcut), shortcut)
@@ -324,6 +372,20 @@ try {
     await assert.rejects(realpath(target + '.erb-old'))
     console.info('已恢复升级中断点 ' + stage)
   }
+  await interrupt(paused, 'claimed', ['--erb-desktop=1'])
+  execute(incompatible, [], 87)
+  assert.equal(value(transaction, 'Phase'), 'registering')
+  assert.equal(value(key, 'ERB_Version'), '1.0.3')
+  execute(first, [], 1638)
+  await interrupt(paused, 'committed', ['--erb-desktop=1'])
+  execute(incompatible, [], 87)
+  assert.equal(value(transaction, 'Phase'), 'committed')
+  await assert.rejects(realpath(shortcut))
+  execute(first, ['--no-desktop-shortcut'], 1638)
+  assert.equal(value(transaction, 'Phase'), '')
+  assert.equal(value(key, 'ERB_DesktopShortcut'), '1')
+  assert.equal(await realpath(shortcut), shortcut)
+  console.info('关联声明不匹配的恢复包已被拒绝，提交后中断已恢复桌面快捷方式')
   await nativeWizard(wizard)
 } finally {
   if (value(key, 'InstallLocation')) {
@@ -336,6 +398,7 @@ try {
     assert.equal(value(scheme, 'ERB_Owner'), '')
     assert.equal(value(fileType, 'ERB_Owner'), '')
     await assert.rejects(realpath(app))
+    await assert.rejects(realpath(shortcut))
   }
   assert.equal(await realpath(work), work)
   await rm(work, { recursive: true, force: true, maxRetries: 4 })

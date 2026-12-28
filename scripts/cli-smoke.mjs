@@ -129,6 +129,7 @@ async function testPackage(executable, useNpm) {
         stdio: 'inherit',
       },
     )
+    const previewStart = performance.now()
     assert.equal(erb(['--version']).version, version)
     assert.equal(erb(['templates', 'list']).templates.length, 19)
     assert.equal(erb(['doctor']).version, version)
@@ -150,6 +151,9 @@ async function testPackage(executable, useNpm) {
     assert.equal(erb(['validate']).app.appId, fixture.build.appId)
     const preview = erb(['preview'])
     assert.ok((await readFile(preview.output, 'utf8')).includes(fixture.build.appId))
+    const elapsed = Math.round(performance.now() - previewStart)
+    console.info(`${useNpm ? 'npm' : 'pnpm'} 安装依赖后，首次生成业务预览耗时 ${elapsed} 毫秒`)
+    assert.ok(elapsed <= 300_000, '安装依赖后首次生成预览超过 5 分钟')
     const plan = erb(['--win', '--dry-run', '--format', 'nsis,zip'])
     assert.deepEqual(plan.formats, ['nsis', 'zip'])
     await assert.rejects(access(plan.outputDir))
