@@ -1,6 +1,28 @@
 * {
   box-sizing: border-box;
 }
+.build-extras summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+.build-extras input {
+  width: 190px;
+  margin: 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px;
+}
+.build-log {
+  max-height: 125px;
+  overflow: auto;
+  background: #f3f6fa;
+  padding: 10px 12px 10px 32px;
+  overflow-wrap: anywhere;
+}
+.check-warning,
+.check-error {
+  color: #965903;
+}
 :root {
   font:
     13px 'Segoe UI',
@@ -164,6 +186,36 @@ footer {
 .modes button {
   width: 80px;
   font-weight: 500;
+}
+.modes button:first-child {
+  width: 98px;
+}
+.file-state {
+  max-width: 52%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1080px) {
+  .toolbar .project span {
+    max-width: 74px;
+  }
+  .toolbar .tools strong {
+    display: none;
+  }
+}
+@media (max-width: 670px) {
+  .toolbar .modes button {
+    width: auto;
+    padding: 0 5px;
+    font-size: 12px;
+    min-width: 32px;
+  }
+  .toolbar .modes button svg,
+  .toolbar .tools > svg,
+  .toolbar .tools .mark {
+    display: none;
+  }
 }
 .modes .on,
 .segmented .on {

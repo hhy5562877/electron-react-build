@@ -136,3 +136,22 @@ test('真实 CLI 在帮助、重复参数和未知参数情况下均只输出一
     assert.ok(response.message)
   }
 })
+
+test('诊断与迁移参数只能用于对应命令，迁移强制预览', () => {
+  assert.equal(parseCommand(['doctor', '--strict', '--win', '--format', 'zip']).strict, true)
+  assert.equal(parseCommand(['init', '--interactive']).interactive, true)
+  assert.equal(parseCommand(['build', '--progress']).progress, true)
+  assert.equal(parseCommand(['tools', 'import', '--from', 'sdk.zip']).from, 'sdk.zip')
+  assert.equal(parseCommand(['tools', 'prepare']).sub, 'prepare')
+  assert.equal(parseCommand(['migrate', '--dry-run']).command, 'migrate')
+  for (const args of [
+    ['migrate'],
+    ['tools'],
+    ['tools', 'import'],
+    ['tools', 'prepare', '--from', 'sdk.zip'],
+    ['doctor', '--dry-run'],
+    ['build', '--strict'],
+    ['init', '--interactive', '--json'],
+  ])
+    assert.throws(() => parseCommand(args))
+})

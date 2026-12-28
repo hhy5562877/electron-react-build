@@ -3,21 +3,28 @@ import { copyFile, lstat, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Project } from '../schema/index.ts'
+import { capabilities } from '../renderer/lifecycle.ts'
 import { quotePath } from './paths.ts'
+import { associations } from './associations.ts'
 export { createWindowsPackager } from './packager.ts'
 
 const templates = fileURLToPath(new URL('../../packages/nsis/templates/', import.meta.url))
 const sources = ['installer.nsi', 'guards.nsh', 'transaction.nsh', 'install.nsh', 'uninstall.nsh']
 
-export type NsisPlan = NonNullable<Project['installation']> & { autoLaunch: boolean }
+export type NsisPlan = NonNullable<Project['installation']> & {
+  autoLaunch: boolean
+  allowAutoLaunch: boolean
+  defaultDesktop: boolean
+}
 
-async function customScript(projectDir: string, relative?: string) {
+async function customScript(projectDir: string, relative?: string, extension = '.nsi') {
   if (
     !relative ||
     relative.length > 240 ||
-    !/^(?:[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\/)*[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\.nsi$/u.test(relative)
+    !relative.endsWith(extension) ||
+    !/^(?:[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\/)*[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\.ns[ih]$/u.test(relative)
   )
-    throw Error('自管 NSIS 脚本必须是业务目录内的相对 .nsi 路径')
+    throw Error('NSIS 脚本必须是业务目录内的相对 ' + extension + ' 路径')
   try {
     const script = resolve(await realpath(projectDir), relative)
     const info = await lstat(script)
@@ -57,7 +64,26 @@ export async function resolveNsis(project: Project, projectDir: string): Promise
       : config.mode === 'managed'
         ? join(templates, 'installer.nsi')
         : undefined
-  return { ...config, script, autoLaunch: project.features.autoLaunch }
+  if (
+    config.mode === 'legacy' &&
+    (config.hooks ||
+      config.requires?.length ||
+      config.protocols?.length ||
+      config.fileExtensions?.length ||
+      config.autoLaunch)
+  )
+    throw Error('旧版安装脚本不支持扩展、依赖检查、关联或开机启动')
+  associations(config)
+  const hooks = config.hooks ? await customScript(projectDir, config.hooks, '.nsh') : undefined
+  const available = capabilities(project)
+  return {
+    ...config,
+    hooks,
+    script,
+    autoLaunch: available.autoLaunch && project.features.autoLaunch,
+    allowAutoLaunch: available.autoLaunch,
+    defaultDesktop: available.desktop && project.features.desktopShortcut,
+  }
 }
 
 export async function stageNsis(plan: NsisPlan, dir: string, optional?: string, uninstallUi?: string) {
@@ -67,7 +93,13 @@ export async function stageNsis(plan: NsisPlan, dir: string, optional?: string, 
     '!define ERB_MANAGED',
     '!define ERB_SOURCE ' + quotePath(dirname(plan.script)),
     '!define ERB_AUTO_LAUNCH ' + Number(plan.autoLaunch),
+    '!define ERB_DESKTOP ' + Number(plan.defaultDesktop),
+    ...associations(plan),
   ]
+  if (!plan.allowAutoLaunch) settings.push('!define ERB_NO_AUTO_LAUNCH')
+  if (plan.hooks) settings.push('!include ' + quotePath(plan.hooks))
+  if (plan.requires?.includes('webview2')) settings.push('!define ERB_WEBVIEW_RUNTIME')
+  if (plan.requires?.includes('vcRuntimeX64')) settings.push('!define ERB_VC_RUNTIME')
   if (plan.allowDowngrade) settings.push('!define ERB_ALLOW_DOWNGRADE')
   if (plan.rollback) settings.push('!define ERB_ROLLBACK')
   if (uninstallUi && plan.scope === 'user')

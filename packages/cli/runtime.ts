@@ -1,9 +1,8 @@
 import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { access, mkdir, mkdtemp, lstat, rename, rm, writeFile } from 'node:fs/promises'
-import { join, dirname } from 'node:path'
+import { access, mkdir, lstat, rename, rm, writeFile } from 'node:fs/promises'
+import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { discoverConfig, resolveConfig, type ConfigOptions } from '../builder/config.ts'
@@ -12,6 +11,19 @@ import type { Project } from '../schema/index.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 export const version = createRequire(import.meta.url)('../../package.json').version as string
+
+export function currentPlatform() {
+  switch (process.platform) {
+    case 'win32':
+      return 'win' as const
+    case 'linux':
+      return 'linux' as const
+    case 'darwin':
+      return 'mac' as const
+    default:
+      throw Error('不支持当前构建系统')
+  }
+}
 
 export async function preview(file: string, project: Project) {
   const dir = join(dirname(file), '.erb-build')
@@ -40,24 +52,21 @@ export async function studioLaunch(config: ConfigOptions) {
   } catch {
     throw Error('请安装业务项目的 Electron 运行时')
   }
-  return { electron, project: resolved?.project }
+  return {
+    electron,
+    project: resolved?.project,
+    projectDir: dir,
+    file: resolved?.file,
+    inline: !!resolved && basename(resolved.file).toLowerCase() === 'package.json',
+  }
 }
 
 export async function studio(config: ConfigOptions) {
-  const { electron, project } = await studioLaunch(config)
+  const { electron, file, inline, projectDir } = await studioLaunch(config)
   await access(join(root, 'dist', 'main.cjs')).catch(() => {
     throw Error('缺少设计器资源，源码启动前需运行 pnpm build')
   })
-  const args = [electron, root]
-  const temp = await mkdtemp(join(tmpdir(), 'erb-open-'))
-  try {
-    if (project) {
-      const file = join(temp, 'project.erb')
-      await writeFile(file, JSON.stringify(project), { flag: 'wx', mode: 0o600 })
-      args.push('--project', file)
-    }
-    await promisify(execFile)(process.execPath, args, { cwd: root, shell: false, windowsHide: true })
-  } finally {
-    await rm(temp, { recursive: true, force: true, maxRetries: 3 })
-  }
+  const args = [electron, root, '--app-dir', projectDir]
+  if (file) args.push(inline ? '--inline-project' : '--project', file)
+  await promisify(execFile)(process.execPath, args, { cwd: root, shell: false, windowsHide: true })
 }

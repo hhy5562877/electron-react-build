@@ -1,6 +1,23 @@
 .dialog.installation {
   width: min(680px, 94vw);
 }
+.installation .policy-options {
+  max-height: min(54vh, 560px);
+  overflow-y: auto;
+  padding-right: 8px;
+}
+.policy-options details {
+  border-bottom: 1px solid var(--border);
+}
+.policy-options summary {
+  cursor: pointer;
+  padding: 10px 0;
+  font-weight: 600;
+}
+.policy-options details .setting {
+  padding-left: 15px;
+  border: 0;
+}
 .policy-options .setting {
   min-height: 34px;
   justify-content: space-between;

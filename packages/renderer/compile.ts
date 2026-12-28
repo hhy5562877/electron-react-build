@@ -4,6 +4,7 @@ import { parseProject, validateProject, type Project } from '../schema/index.ts'
 import { actions } from '../plugin-sdk/index.ts'
 import '../plugin-sdk/extensions.tsx'
 import type { Runtime } from './Installer.tsx'
+import { packMedia } from './media.ts'
 declare const ERB_PREBUILT: boolean
 
 export async function compileRuntime(mode: Runtime, lottie = false): Promise<{ js: string; css: string }> {
@@ -35,7 +36,7 @@ export async function compileHtml(input: Project, mode: Runtime = 'preview'): Pr
   const project = parseProject(input),
     errors = validateProject(project, [...actions.keys()])
   if (errors.length) throw Error(errors.join('；'))
-  const payload = { ...project, library: [] }
+  const payload = packMedia(project)
   const data = JSON.stringify(payload).replaceAll('<', '\\u003c')
   const runtime = await compileRuntime(
     mode,
@@ -44,7 +45,9 @@ export async function compileHtml(input: Project, mode: Runtime = 'preview'): Pr
   const css = runtime.css,
     js = runtime.js.replace(/<\/script/gi, '<\\/script')
   return (
-    "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'\"><title>ERB</title><style>body{margin:0;overflow:hidden}#root{position:absolute;top:50%;left:50%}" +
+    '<!doctype html><html lang="' +
+    (project.locale ?? 'zh-CN') +
+    "\"><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'\"><title>ERB</title><style>body{margin:0;overflow:hidden}#root{position:absolute;top:50%;left:50%}" +
     css +
     '</style><div id="root"></div><script type="application/json" id="data">' +
     data +

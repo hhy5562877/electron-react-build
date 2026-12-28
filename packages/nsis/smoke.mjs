@@ -16,9 +16,24 @@ if (process.platform !== 'win32') throw Error('仅支持 Windows 测试')
 const work = await realpath(await mkdtemp(join(tmpdir(), 'erb-nsis-')))
 const guid = randomUUID()
 const name = 'erb-check-' + guid.slice(0, 12)
+const ext = 'erb' + guid.slice(0, 8)
+const scheme = 'HKCU\\Software\\Classes\\' + name
+const fileType = 'HKCU\\Software\\Classes\\ERB.' + guid + '.' + ext
 const target = join(work, '中文 目录', name)
 const app = join(target, name + '.exe')
 const uninstaller = join(target, 'Uninstall ' + name + '.exe')
+const desktop = spawnSync(
+  'powershell.exe',
+  [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath("DesktopDirectory")',
+  ],
+  { encoding: 'utf8', windowsHide: true, timeout: 15000 },
+)
+assert.equal(desktop.status, 0)
+const shortcut = join(desktop.stdout.trim(), name + '.lnk')
 const reg = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/reg.exe')
 const key = 'HKCU\\Software\\' + guid
 const transaction = 'HKCU\\Software\\ERB\\Transactions\\' + guid
@@ -111,17 +126,40 @@ async function make(version, scope = 'user', fixture) {
     }),
   )
   if (fixture) await instrument(join(dir, 'scripts'), fixture)
+  await writeFile(
+    join(dir, 'hooks.nsh'),
+    [
+      '!macro erbPreflight',
+      '  ${StdUtils.GetParameter} $0 "missing-runtime" "0"',
+      '  ${If} $0 == 1',
+      '    SetErrors',
+      '  ${EndIf}',
+      '!macroend',
+      '!macro erbAfterRegister',
+      '  WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" HookVersion "${VERSION}"',
+      '  ${StdUtils.GetParameter} $0 "abort-registration" "0"',
+      '  ${If} $0 == 1',
+      '    SetErrors',
+      '  ${EndIf}',
+      '!macroend',
+      '',
+    ].join('\n'),
+  )
   const plan = await resolveNsis(
     /** @type {import('../schema/index.ts').Project} */ ({
       installation: {
         mode: fixture ? 'custom' : 'managed',
         scope,
         rollback: true,
+        protocols: [name],
+        fileExtensions: [ext],
+        hooks: 'hooks.nsh',
+        requires: scope === 'machine' ? ['vcRuntimeX64', 'webview2'] : [],
         allowDowngrade: false,
         script: fixture ? 'scripts/installer.nsi' : undefined,
       },
       app: { version },
-      features: { autoLaunch: false },
+      features: { autoLaunch: false, desktopShortcut: false },
     }),
     dir,
   )
@@ -151,7 +189,7 @@ async function make(version, scope = 'user', fixture) {
         allowToChangeInstallationDirectory: scope !== 'machine',
         artifactName: 'test.exe',
         runAfterFinish: false,
-        createDesktopShortcut: scope === 'machine',
+        createDesktopShortcut: true,
         createStartMenuShortcut: scope === 'machine',
       },
     },
@@ -242,13 +280,32 @@ try {
   execute(first, ['/D=' + occupied], 183)
   assert.equal(await readFile(join(occupied, 'preserve.txt'), 'utf8'), 'untouched')
   execute(first, ['--erb-samples=2', '/D=' + target], 87)
+  execute(first, ['--missing-runtime=1', '/D=' + target], 1150)
+  execute(first, ['--erb-desktop=2', '/D=' + target], 87)
+  execute(first, ['--abort-registration=1', '/D=' + target], 1603)
+  assert.equal(value(scheme, 'ERB_Owner'), '')
+  assert.equal(value(fileType, 'ERB_Owner'), '')
+  assert.equal(value(key, 'InstallLocation'), '')
   await interrupt(paused, 'staging', ['/D=' + target])
   execute(first, ['--erb-samples=1'])
   assert.equal(await readFile(app, 'utf8'), '1.0.0')
   assert.equal(value(key, 'ERB_samples'), '1')
+  assert.equal(value(scheme, 'ERB_Owner'), guid)
+  assert.equal(value(fileType, 'ERB_Owner'), guid)
+  assert.equal(value(key, 'ERB_DesktopShortcut'), '0')
+  assert.equal(value(key, 'HookVersion'), '1.0.0')
+  execute(first, ['--erb-desktop=1'])
+  assert.equal(value(key, 'ERB_DesktopShortcut'), '1')
+  assert.equal(await realpath(shortcut), shortcut)
   execute(second, ['--updated'])
+  assert.equal(value(key, 'ERB_DesktopShortcut'), '1')
+  assert.equal(await realpath(shortcut), shortcut)
+  execute(second, ['--erb-desktop=0'])
+  await assert.rejects(realpath(shortcut))
   execute(first, [], 1638)
-  execute(broken, ['--erb-samples=0'], 1603)
+  execute(broken, ['--erb-samples=0', '--erb-desktop=1'], 1603)
+  assert.equal(value(key, 'ERB_DesktopShortcut'), '0')
+  assert.equal(value(key, 'HookVersion'), '1.0.1')
   assert.equal(value(arp, 'DisplayVersion'), '1.0.1')
   assert.equal(value(key, 'ERB_Version'), '1.0.1')
   assert.equal(value(key, 'ERB_samples'), '1')
@@ -276,6 +333,8 @@ try {
     for (let i = 0; i < 80 && value(key, 'InstallLocation'); i++) await sleep(250)
     assert.equal(value(key, 'InstallLocation'), '')
     assert.equal(value(arp, 'DisplayVersion'), '')
+    assert.equal(value(scheme, 'ERB_Owner'), '')
+    assert.equal(value(fileType, 'ERB_Owner'), '')
     await assert.rejects(realpath(app))
   }
   assert.equal(await realpath(work), work)

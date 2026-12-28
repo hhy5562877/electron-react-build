@@ -1,5 +1,5 @@
 import { _electron as electron } from 'playwright'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -17,6 +17,9 @@ try {
     timeout: 20_000,
   })
   const page = await app.firstWindow({ timeout: 10_000 })
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBoxSync = () => 1
+  })
   await page.waitForLoadState('domcontentloaded')
   const initial = await page.evaluate(() => window.studio.initial())
   assert.equal(initial.app.appId, 'com.example.erb.office')
@@ -27,6 +30,25 @@ try {
   }, file)
   assert.equal(await page.evaluate((project) => window.studio.save(project), initial), true)
   assert.deepEqual(await page.evaluate(() => window.studio.open()), initial)
+  const record = await page.evaluate(() => window.studio.document('open'))
+  assert.equal(record.file, file)
+  const edited = { ...initial, app: { ...initial.app, name: '测试工程' } }
+  await app.evaluate(({ dialog }) => {
+    dialog.showSaveDialog = async () => {
+      throw Error('不应再次另存为')
+    }
+  })
+  const saved = await page.evaluate(({ id, p }) => window.studio.write(id, p, false), {
+    id: record.id,
+    p: edited,
+  })
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).app.name, '测试工程')
+  await writeFile(file, JSON.stringify(initial))
+  await assert.rejects(
+    page.evaluate(({ id, p }) => window.studio.write(id, p, false), { id: saved.id, p: edited }),
+    /外部/,
+  )
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), initial)
   await app.evaluate(({ dialog }) => {
     dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
   })
@@ -36,6 +58,9 @@ try {
     /目标操作系统/,
   )
   if (portable) {
+    await app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
+    }, scratch)
     await assert.rejects(
       page.evaluate((p) => window.studio.build(p, 'win'), initial),
       /ERB_WORKSPACE/,
@@ -43,6 +68,9 @@ try {
     await app.evaluate((_, path) => {
       process.env.ERB_WORKSPACE = path
     }, resolve('.'))
+    await app.evaluate(({ dialog }) => {
+      dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
+    })
     assert.equal(await page.evaluate((p) => window.studio.build(p, 'win'), initial), null)
   }
   page.setDefaultTimeout(6_000)
@@ -110,6 +138,35 @@ try {
   await page.locator('.wf-delete').click()
   await page.locator('.wf-validation:not(.has-issues)').waitFor()
   console.log('桌面 IPC 与流程图验证通过')
+  const other = join(scratch, '视频设计.erb')
+  const business = resolve('examples', 'video')
+  await app.evaluate(
+    ({ dialog }, { file, other, business }) => {
+      dialog.showOpenDialog = async (_parent, opts) => ({
+        canceled: false,
+        filePaths: [opts.properties.includes('openDirectory') ? business : file],
+      })
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: other })
+    },
+    { file, other, business },
+  )
+  await page.getByTitle('打开工程', { exact: true }).click()
+  await page.locator('.file-state').filter({ hasText: '演示 工程.erb' }).waitFor()
+  await page.getByRole('button', { name: '快速配置' }).click()
+  await page.getByLabel('应用名称', { exact: true }).fill('办公工程草稿')
+  await page.getByRole('button', { name: '读取 Electron 应用' }).click()
+  const id = 'com.example.erb-video-demo'
+  await page.locator('.quick-form input[value="' + id + '"]').waitFor()
+  await page.getByTitle('保存工程', { exact: true }).click()
+  await page.locator('.file-state').filter({ hasText: '文件已载入' }).waitFor()
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), initial, '切换应用不能覆盖原文件')
+  assert.equal(JSON.parse(await readFile(other, 'utf8')).app.appId, id)
+  assert.ok(await page.getByTitle('撤销', { exact: true }).isDisabled())
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByTitle('打开工程', { exact: true }).click()
+  await page.locator('.file-state').filter({ hasText: '演示 工程.erb' }).waitFor()
+  assert.equal(await page.getByLabel('应用名称', { exact: true }).inputValue(), '办公工程草稿')
+  console.log('快速配置切换应用、另存、撤销隔离和原工程草稿恢复通过')
 } finally {
   try {
     await app?.close()

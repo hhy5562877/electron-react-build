@@ -68,11 +68,42 @@ export const installationSchema = z
       .optional(),
     allowDowngrade: z.boolean().default(false),
     rollback: z.boolean().default(true),
+    desktopShortcut: z.boolean().optional(),
+    autoLaunch: z.boolean().optional(),
+    hooks: z
+      .string()
+      .max(240)
+      .regex(/^(?:[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\/)*[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\.nsh$/u)
+      .optional(),
+    requires: z
+      .array(z.enum(['webview2', 'vcRuntimeX64']))
+      .max(2)
+      .optional(),
+    protocols: z
+      .array(z.string().regex(/^[a-z][a-z0-9-]{2,39}$/))
+      .max(8)
+      .optional(),
+    fileExtensions: z
+      .array(z.string().regex(/^[a-z][a-z0-9]{1,15}$/))
+      .max(12)
+      .optional(),
   })
   .refine((v) => (v.mode === 'custom') === !!v.script && (v.mode !== 'legacy' || v.scope === 'user'))
 export const projectSchema = z.strictObject({
   schemaVersion: z.union([z.literal(1), z.literal(2)]),
   installation: installationSchema.optional(),
+  locale: z.enum(['zh-CN', 'en-US']).optional(),
+  messages: z.record(z.string().min(1).max(8000), z.string().max(8000)).optional(),
+  componentDefaults: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/), z.boolean()).optional(),
+  theme: z
+    .strictObject({
+      font: z.enum(['system', 'yahei', 'segoe', 'arial']).optional(),
+      radius: z.number().int().min(0).max(128).optional(),
+      shadow: z.boolean().optional(),
+      spacing: z.number().int().min(0).max(32).optional(),
+      animation: z.enum(['none', 'fade', 'rise', 'zoom']).optional(),
+    })
+    .optional(),
   template: z.string().max(128),
   templateVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
   app: z.strictObject({

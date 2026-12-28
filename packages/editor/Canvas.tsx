@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect, type PointerEvent } from 'react'
+import { useState, useRef, useLayoutEffect, useEffect, type PointerEvent } from 'react'
 import Moveable from 'react-moveable'
 import {
   MousePointer2,
@@ -39,6 +39,43 @@ export function Canvas({ e }: { e: Editor }) {
     const observer = new ResizeObserver(fit)
     observer.observe(viewport.current!)
     return () => observer.disconnect()
+  }, [p.width, p.height])
+  useEffect(() => {
+    function onKey(ev: KeyboardEvent) {
+      if (
+        ev.metaKey ||
+        ev.ctrlKey ||
+        ev.altKey ||
+        ev.shiftKey ||
+        ev.defaultPrevented ||
+        document.querySelector('.backdrop') ||
+        (ev.target as HTMLElement).closest('input,textarea,select,[contenteditable]')
+      )
+        return
+      switch (ev.key.toLowerCase()) {
+        case '0':
+          fit()
+          break
+        case '1':
+          zoom(1)
+          move([0, 0])
+          break
+        case 'v':
+          pan(false)
+          break
+        case 'h':
+          pan(true)
+          break
+        case 's':
+          toggle((a) => !a)
+          break
+        default:
+          return
+      }
+      ev.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [p.width, p.height])
   useLayoutEffect(() => {
     target(
@@ -205,6 +242,15 @@ export function Canvas({ e }: { e: Editor }) {
             throttleDrag={1}
             throttleRotate={1}
             snappable={snap}
+            snapGap={snap}
+            elementSnapDirections={{
+              left: true,
+              top: true,
+              right: true,
+              bottom: true,
+              center: true,
+              middle: true,
+            }}
             horizontalGuidelines={[0, p.height / 2, p.height]}
             verticalGuidelines={[0, p.width / 2, p.width]}
             elementGuidelines={Array.from(
@@ -255,7 +301,12 @@ export function Canvas({ e }: { e: Editor }) {
           <SquareMousePointer />
         </button>
         <i />
-        <button title="吸附辅助线" onClick={() => toggle(!snap)} className={snap ? 'accent' : ''}>
+        <button
+          title="吸附辅助线"
+          aria-pressed={snap}
+          onClick={() => toggle(!snap)}
+          className={snap ? 'accent' : ''}
+        >
           <Magnet />
         </button>
       </div>

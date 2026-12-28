@@ -108,6 +108,9 @@ Function erbRecover
       !insertmacro erbFail 13
     ${EndIf}
     ${If} $R0 == "registering"
+      !ifdef ERB_ASSOCIATIONS
+        !insertmacro erbAssociations erbUndoClass
+      !endif
       DeleteRegKey SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}"
       DeleteRegKey SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}"
       ${If} $erbUpgrade == "1"
@@ -124,6 +127,15 @@ Function erbRecover
   ${ElseIf} $R0 != "staging"
     !insertmacro erbFail 13
   ${EndIf}
+  !ifmacrodef erbRollback
+    ${If} $R0 != "committed"
+      ClearErrors
+      !insertmacro erbRollback
+      ${If} ${Errors}
+        !insertmacro erbFail 1603
+      ${EndIf}
+    ${EndIf}
+  !endif
   !insertmacro erbDeleteOwned "$erbStage"
   DeleteRegKey SHELL_CONTEXT "${ERB_TX}"
 FunctionEnd

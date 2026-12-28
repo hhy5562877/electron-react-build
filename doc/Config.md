@@ -12,6 +12,8 @@ pnpm exec erb build --dry-run
 
 初始化只创建工程文件，不改写已有文件。产品名按 `build.productName`、`productName`、`name` 的顺序读取。应用标识优先读取 `build.appId`，缺省时从包名生成 `com.example.<包名>`。正式分发前请设置自己的稳定标识。实际打包还需在应用的 `package.json` 声明 Electron 版本，编译好 `main` 指向的程序。
 
+也可以运行 `pnpm exec erb init --interactive` 选择模板和工程文件。运行 `pnpm exec erb inspect --win` 核对最终配置，使用 `pnpm exec erb doctor --win --strict` 检查本机工具。详见[命令行与诊断](CLI.md)。
+
 应用有版本号并且设计文件与应用清单位于同一目录时，默认创建精简的 `erb.json`，使用 `versionSource` 跟随应用版本。指定 `.erb` 后缀、将设计文件放在单独的目录或缺少应用版本时，初始化会写入包含页面与流程的完整工程快照，版本随快照保存。构建前确保快照与业务应用版本一致。
 
 ## 工程查找顺序
@@ -65,5 +67,7 @@ pnpm exec erb build --dry-run
 ## v2 安装配置
 
 默认工程使用 `schemaVersion: 2` 和 `skyline` 2.0.0。经典模板版本仍为 1.0.0。旧版 v1 工程继续走 legacy。v2 工程的 installation 和可信应用的 erb.installation 同时存在时必须一致。[安装策略](NSIS.md)定义 mode、scope、script、allowDowngrade 和 rollback。
+
+`erb migrate --dry-run` 仅列出升级到工程格式 v2 的建议补丁。首次升级请先备份旧工程并检查实际策略。未指定安装策略的 v1 工程须显式保留 `installation.mode: "legacy"` 才能继续使用原引擎。模板版本、工程格式版本和 CLI 版本各自独立。
 
 在业务 `package.json` 的 `erb.build.delivery` 选择 offline、fixed、latest 或 all，CLI 对应 `--offline`、`--online fixed`、`--online latest`、`--all-installers`，仅作用于 Windows NSIS。在线地址与签名见[分发手册](Online.md)。

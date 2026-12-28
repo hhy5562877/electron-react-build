@@ -28,7 +28,10 @@ import { type Layer, type Project } from '../schema/index.ts'
 import { controls } from '../plugin-sdk/index.ts'
 import { names } from '../templates/index.ts'
 import { copyAppearance } from '../templates/reuse.ts'
-import { distribute } from './arrange.ts'
+import { alignLayers, distribute } from './arrange.ts'
+import { variantControls } from '../templates/theme.ts'
+import { DesignSystem } from './DesignSystem.tsx'
+import './design.css'
 import { designIds, designs } from '../templates/catalog.ts'
 export function Asset({
   name,
@@ -214,9 +217,22 @@ function PageSettings({ e }: { e: Editor }) {
 }
 export function Inspector({ e }: { e: Editor }) {
   const [interaction, tab] = useState(false)
+  const [design, showDesign] = useState(false)
+  const [toCanvas, setTarget] = useState(false)
   const [style, copy] = useState<ReturnType<typeof copyAppearance>>()
-  const { p, active: l, patch } = e
-  const property = (k: string, v: string) => patch({ prop: { ...l!.prop, [k]: v } })
+  const { p, active: l } = e
+  const multi = e.selected.length > 1
+  const editable = e.selected.filter((a) => !a.locked)
+  const patch = (
+    change: Partial<Layer>,
+    targets = multi && change.locked === undefined ? editable.map((a) => a.id) : e.ids,
+  ) => e.patch(change, targets)
+  const property = (k: string, v: string) =>
+    e.setLayers(
+      e.page.layers.map((a) =>
+        e.ids.includes(a.id) && (!multi || !a.locked) ? { ...a, prop: { ...a.prop, [k]: v } } : a,
+      ),
+    )
   const field = (
     key: 'x' | 'y' | 'w' | 'h' | 'size' | 'radius' | 'rotation',
     label: string,
@@ -232,29 +248,43 @@ export function Inspector({ e }: { e: Editor }) {
     />
   )
   function align(i: number) {
-    const axis = i < 3 ? 'x' : 'y',
-      dim = i < 3 ? 'w' : 'h',
-      total = i < 3 ? p.width : p.height
-    e.setLayers(
-      e.page.layers.map((a) =>
-        !a.locked && e.ids.includes(a.id)
-          ? { ...a, [axis]: Math.round(((total - a[dim]) * (i % 3)) / 2) }
-          : a,
-      ),
-    )
+    e.setLayers(alignLayers(e.page.layers, e.ids, i, toCanvas || editable.length < 2 ? p : undefined))
   }
   return (
     <aside className="right side">
       <nav className="tabs">
-        <button className={!interaction ? 'on' : ''} onClick={() => tab(false)}>
+        <button
+          className={!design && !interaction ? 'on' : ''}
+          onClick={() => {
+            showDesign(false)
+            tab(false)
+          }}
+        >
           设计
         </button>
-        <button className={interaction ? 'on' : ''} onClick={() => tab(true)}>
+        <button
+          className={!design && interaction ? 'on' : ''}
+          onClick={() => {
+            showDesign(false)
+            tab(true)
+          }}
+        >
           交互
+        </button>
+        <button className={design ? 'on' : ''} onClick={() => showDesign(true)}>
+          主题与检查
         </button>
       </nav>
       <div className="scroller">
-        {!l ? (
+        {design ? (
+          <DesignSystem
+            e={e}
+            select={() => {
+              showDesign(false)
+              tab(false)
+            }}
+          />
+        ) : !l ? (
           <PageSettings e={e} />
         ) : (
           <>
@@ -292,7 +322,7 @@ export function Inspector({ e }: { e: Editor }) {
                   <Options label="退场动画" value={l.exit} list={animations} on={(exit) => patch({ exit })} />
                   {tint('hover', '悬停')}
                   {tint('press', '按下')}
-                  {l.type === 'button' && (
+                  {variantControls.includes(l.type) && (
                     <Options
                       label="状态预览"
                       value={e.previewState}
@@ -308,17 +338,27 @@ export function Inspector({ e }: { e: Editor }) {
                       onChange={(ev) => patch({ disabled: ev.target.checked })}
                     />
                   </label>
-                  <label>
-                    条件变量
-                    <input
-                      className="full"
-                      value={l.prop.key ?? ''}
-                      onChange={(ev) => property('key', ev.target.value)}
-                    />
-                  </label>
+                  {!multi && (
+                    <label>
+                      条件变量
+                      <input
+                        className="full"
+                        value={l.prop.key ?? ''}
+                        onChange={(ev) => property('key', ev.target.value)}
+                      />
+                    </label>
+                  )}
                 </>
               ) : (
                 <>
+                  {editable.length > 1 && (
+                    <Options
+                      label="对齐基准"
+                      value={toCanvas ? 'canvas' : 'selection'}
+                      list={{ selection: '当前选区', canvas: '画布' }}
+                      on={(v) => setTarget(v === 'canvas')}
+                    />
+                  )}
                   <div className="align">
                     {[
                       AlignStartVertical,
@@ -394,12 +434,36 @@ export function Inspector({ e }: { e: Editor }) {
                       on={(value) => property('variant', value)}
                     />
                   )}
+                  {!multi && ['path', 'input', 'select'].includes(l.type) && (
+                    <Options
+                      label="输入样式"
+                      value={l.prop.variant ?? 'solid'}
+                      list={{ solid: '边框', tint: '浅底', line: '底线' }}
+                      on={(value) => property('variant', value)}
+                    />
+                  )}
+                  {!multi && l.type === 'agreement' && (
+                    <Options
+                      label="协议链接"
+                      value={l.prop.variant ?? 'solid'}
+                      list={{ solid: '文字', underline: '下划线' }}
+                      on={(value) => property('variant', value)}
+                    />
+                  )}
                   {e.selected.length === 1 && l.type === 'button' && (
                     <Options
                       label="按钮样式"
                       value={l.prop.variant ?? 'solid'}
                       list={{ solid: '标准', outline: '描边', pill: '胶囊' }}
                       on={(value) => property('variant', value)}
+                    />
+                  )}
+                  {p.theme && (
+                    <Options
+                      label="主题样式"
+                      value={l.prop.theme ?? 'inherit'}
+                      list={{ inherit: '跟随主题', local: '独立设置' }}
+                      on={(value) => property('theme', value)}
                     />
                   )}
                   <div className="pair">
@@ -420,7 +484,9 @@ export function Inspector({ e }: { e: Editor }) {
                     <ChevronDown />
                     内容
                   </h4>
-                  {['video', 'image', 'carousel', 'logo', 'art'].includes(l.type) ? (
+                  {multi ? (
+                    <small>批量编辑 · {editable.length} 个可用图层</small>
+                  ) : ['video', 'image', 'carousel', 'logo', 'art'].includes(l.type) ? (
                     <Asset
                       editor={e}
                       name="导入素材"
@@ -443,16 +509,17 @@ export function Inspector({ e }: { e: Editor }) {
                       onChange={(ev) => patch({ text: ev.target.value })}
                     />
                   )}
-                  {Object.entries(controls.get(l.type)?.fields ?? {}).map(([k, v]) => (
-                    <label key={k}>
-                      {v}
-                      <input
-                        className="full"
-                        value={l.prop[k] ?? ''}
-                        onChange={(ev) => property(k, ev.target.value)}
-                      />
-                    </label>
-                  ))}
+                  {!multi &&
+                    Object.entries(controls.get(l.type)?.fields ?? {}).map(([k, v]) => (
+                      <label key={k}>
+                        {v}
+                        <input
+                          className="full"
+                          value={l.prop[k] ?? ''}
+                          onChange={(ev) => property(k, ev.target.value)}
+                        />
+                      </label>
+                    ))}
                   <div className="pair">
                     {field('size', '字号', 8, 256)}
                     <select
@@ -518,13 +585,15 @@ export function Inspector({ e }: { e: Editor }) {
                       <ArrowDownToLine />
                     </button>
                   </h4>
-                  <input
-                    aria-label="图层名称"
-                    className="full"
-                    maxLength={80}
-                    value={l.name}
-                    onChange={(ev) => patch({ name: ev.target.value })}
-                  />
+                  {!multi && (
+                    <input
+                      aria-label="图层名称"
+                      className="full"
+                      maxLength={80}
+                      value={l.name}
+                      onChange={(ev) => patch({ name: ev.target.value })}
+                    />
+                  )}
                   <Options
                     label="布局约束"
                     value={l.anchor}

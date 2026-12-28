@@ -1,0 +1,87 @@
+.right .tabs:has(button:nth-child(3)) {
+  justify-content: space-between;
+  gap: 12px;
+}
+.theme-panel .setting input[type='number'] {
+  width: 50%;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 8px;
+}
+.theme-panel .setting input[type='color'] {
+  width: 38px;
+  height: 26px;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+.theme-panel .setting > span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.side .visual-report button {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  justify-content: start;
+  align-items: flex-start;
+  padding: 9px 8px;
+  line-height: 1.5;
+}
+.visual-report button svg {
+  color: #a36616;
+  margin-top: 2px;
+}
+.visual-report small {
+  display: block;
+  color: #65768e;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.visual-report p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #12643c;
+}
+.side .theme-panel .setting select {
+  width: 50%;
+}
+.side .visual-report button + button {
+  border-top: 1px solid var(--border);
+}
+.reuse-details {
+  font-size: 12px;
+  color: #53647c;
+  line-height: 1.65;
+  margin: 6px 0 10px;
+  overflow-wrap: anywhere;
+}
+.reuse-details summary {
+  cursor: pointer;
+  color: #89591a;
+}
+.reuse-details ul {
+  max-height: 100px;
+  overflow: auto;
+  padding-left: 16px;
+  margin: 6px 0;
+}
+.reuse-details > strong {
+  font-weight: 500;
+  display: block;
+  color: #a62917;
+}
+.reuse-details > span {
+  display: block;
+}
+.side .preset .reuse-details {
+  padding-inline: 3px;
+}
+.side .preset .reuse-details > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

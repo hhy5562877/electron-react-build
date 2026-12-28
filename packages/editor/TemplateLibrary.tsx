@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 import { Eye, Paintbrush, Replace, X } from 'lucide-react'
 import { categories, designs, type Design } from '../templates/catalog.ts'
 import { templateNames, applyTemplate, createProject } from '../templates/index.ts'
-import { reuse } from '../templates/reuse.ts'
+import { reuse, reuseReport } from '../templates/reuse.ts'
+import { ReuseDetails } from './ReuseDetails.tsx'
 import { templates } from '../plugin-sdk/index.ts'
 import { Installer } from '../renderer/Installer.tsx'
 import type { Project } from '../schema/index.ts'
@@ -40,7 +41,11 @@ export function TemplateLibrary({ e, done }: { e: Editor; done: () => void }) {
   function apply(id: string, styleOnly = false) {
     try {
       if (styleOnly) e.commit(reuse(createProject(id), e.p, 'style'))
-      else e.replace(applyTemplate(id, e.p))
+      else {
+        const next = applyTemplate(id, e.p)
+        e.commit(next)
+        e.go(next.pages[0].id)
+      }
       done()
     } catch (err) {
       e.say((err as Error).message)
@@ -71,6 +76,8 @@ export function TemplateLibrary({ e, done }: { e: Editor; done: () => void }) {
       {ids.map((id) => {
         const thumb = thumbs['./thumbnails/' + id + '.webp']
         const active = selected === id
+        const project = active ? createProject(id) : undefined
+        const style = project && reuseReport(project, e.p, 'style')
         return (
           <div className="preset" key={id}>
             <div
@@ -90,16 +97,18 @@ export function TemplateLibrary({ e, done }: { e: Editor; done: () => void }) {
               <span>{templateNames[id] ?? id}</span>
               <small>v{templates.get(id)?.version}</small>
             </div>
-            {active && (
+            {project && style && (
               <>
                 <button onClick={() => show(createProject(id))}>
                   <Eye />
                   交互预览
                 </button>
-                <button onClick={() => apply(id, true)}>
+                <ReuseDetails report={style} />
+                <button onClick={() => apply(id, true)} disabled={style.blocked}>
                   <Paintbrush />
                   仅应用样式
                 </button>
+                <ReuseDetails report={reuseReport(project, e.p, 'template')} />
                 <button className="solid" onClick={() => apply(id)}>
                   <Replace />
                   替换页面与流程

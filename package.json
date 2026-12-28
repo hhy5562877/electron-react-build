@@ -1,7 +1,11 @@
 {
   "name": "electron-react-builder",
-  "version": "1.0.0",
+  "version": "2.0.0-rc.1",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hhy5562877/electron-react-build.git"
+  },
   "engines": {
     "node": ">=24"
   },
@@ -52,11 +56,12 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build && node scripts/desktop.mjs",
     "build:cli": "node --import tsx scripts/package-cli.mjs",
-    "prepack": "pnpm build && pnpm build:cli",
+    "prepack": "pnpm build && pnpm build:cli && node scripts/notices.mjs",
     "package:cli": "pnpm pack --pack-destination release/cli",
     "test:cli": "node scripts/cli-smoke.mjs",
     "studio": "electron .",
     "package:studio": "pnpm build && node scripts/package-studio.mjs",
+    "package:studio:dist": "pnpm build && node scripts/package-studio.mjs --dist",
     "test:templates": "node --import tsx scripts/template-smoke.mjs",
     "test:nsis": "node --import tsx packages/nsis/smoke.mjs",
     "test:ui": "node scripts/editor-smoke.mjs && node --import tsx scripts/renderer-smoke.mjs && node apps/desktop/smoke.mjs",

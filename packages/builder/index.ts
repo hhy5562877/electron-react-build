@@ -9,6 +9,7 @@ import { buildOnline } from '../online/build.ts'
 import { packHost, wrapWindows } from './windows.ts'
 import { parseProject, type Project } from '../schema/index.ts'
 import { compileHtml } from '../renderer/compile.ts'
+import { capabilities } from '../renderer/lifecycle.ts'
 import { checkProject, application } from './project.ts'
 import { readComponents, stageComponents } from './components.ts'
 import { packageApplication } from './packager.ts'
@@ -128,7 +129,7 @@ export async function createInstaller(options: BuildOptions): Promise<InstallerR
         allowElevation: machine,
         runAfterFinish: false,
         allowToChangeInstallationDirectory: !machine && project.features.customDirectory,
-        createDesktopShortcut: project.features.desktopShortcut,
+        createDesktopShortcut: capabilities(project).desktop,
       },
       ...(selection.formats.includes('dmg') ? { dmg: await dmgSettings(project, dir) } : {}),
     }

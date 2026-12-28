@@ -15,6 +15,10 @@ const compact = projectSchema
     template: true,
     templateVersion: true,
     app: true,
+    locale: true,
+    messages: true,
+    theme: true,
+    componentDefaults: true,
   })
   .extend({
     brand: projectSchema.shape.brand.partial().optional(),
@@ -36,6 +40,10 @@ export function expandProject(input: unknown): Project {
     schemaVersion: config.schemaVersion,
     ...(config.installation ? { installation: config.installation } : {}),
     app: config.app,
+    ...(config.locale && { locale: config.locale }),
+    ...(config.messages && { messages: config.messages }),
+    ...(config.theme && { theme: config.theme }),
+    ...(config.componentDefaults && { componentDefaults: config.componentDefaults }),
     brand: { ...base.brand, ...config.brand },
     features: { ...base.features, ...config.features },
     variables: { ...base.variables, ...config.variables },
@@ -131,7 +139,10 @@ export async function application(dir: string, project: Project) {
     throw new Error('应用入口必须位于应用目录中')
   const electron = pkg.devDependencies?.electron ?? pkg.dependencies?.electron
   if (!electron) throw new Error('请在业务项目中声明 Electron 版本')
-  const components = pkg.erb?.components ?? []
+  const components = (pkg.erb?.components ?? []).map((component) => ({
+    ...component,
+    selected: project.componentDefaults?.[component.id] ?? component.selected,
+  }))
   if (components.length && pkg.build?.nsis?.include)
     throw new Error('可选组件不能与业务 NSIS include 同时启用')
   if (

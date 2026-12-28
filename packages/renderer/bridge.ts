@@ -6,7 +6,7 @@ export type Webview = {
 
 interface State {
   type: 'state'
-  phase: 'ready' | 'checking' | 'checked' | 'installing' | 'error' | 'success'
+  phase: 'ready' | 'checking' | 'checked' | 'installing' | 'error' | 'success' | 'launch-error'
   stage: number
   operation: number
   path: string
@@ -14,6 +14,7 @@ interface State {
   components: { id: string; label: string; selected: boolean }[]
   installedVersion: string
   autoLaunch: string
+  desktopShortcut?: string
   uninstall: boolean
   recovering: boolean
   error: string
@@ -30,7 +31,7 @@ function valid(data: State) {
     Number.isSafeInteger(data.freeMB) &&
     data.freeMB >= 0 &&
     Number.isSafeInteger(data.operation) &&
-    ['ready', 'checking', 'checked', 'installing', 'error', 'success'].includes(data.phase) &&
+    ['ready', 'checking', 'checked', 'installing', 'error', 'success', 'launch-error'].includes(data.phase) &&
     Array.isArray(data.components) &&
     data.components.length <= 8 &&
     data.components.every(

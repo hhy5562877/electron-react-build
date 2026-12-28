@@ -28,6 +28,25 @@ test('旧工程保留默认脚本，托管模式拒绝无效的 Windows 版本',
   }
 })
 
+test('扩展脚本必须位于应用目录，禁止协议、扩展名冲突或预处理器指令', async () => {
+  const project = createProject('skyline')
+  const base = { mode: 'managed', scope: 'user', rollback: true, allowDowngrade: false } as const
+  for (const protocols of [['https'], ['myapp', 'myapp'], ['$0'], ['${EVIL}']]) {
+    project.installation = { ...base, protocols }
+    await assert.rejects(resolveNsis(project, '.'), /协议/)
+  }
+  for (const fileExtensions of [['.txt'], ['exe'], ['ab', 'ab'], ['cmd']]) {
+    project.installation = { ...base, fileExtensions }
+    await assert.rejects(resolveNsis(project, '.'), /扩展名/)
+  }
+  for (const hooks of ['../hooks.nsh', 'installer.nsi', 'missing.nsh']) {
+    project.installation = { ...base, hooks }
+    await assert.rejects(resolveNsis(project, '.'), /脚本/)
+  }
+  project.installation = { ...base, mode: 'legacy', requires: ['webview2'] }
+  await assert.rejects(resolveNsis(project, '.'), /旧版/)
+})
+
 test('全机脚本不包含 WebView 卸载程序，配置拒绝预处理器表达式', async () => {
   await fixture(async (dir) => {
     const project = createProject()

@@ -2,7 +2,8 @@ import { lstat, readFile, realpath, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { z } from 'zod'
 
-const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d|autolaunch|hwnd)$/i
+const reserved =
+  /^(?:con|prn|aux|nul|com\d|lpt\d|autolaunch|hwnd|version|desktopshortcut|desktop|associations)$/i
 const item = z
   .object({
     id: z

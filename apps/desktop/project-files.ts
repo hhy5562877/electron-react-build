@@ -4,6 +4,7 @@ import { mkdtemp, rename, unlink, writeFile, rm, realpath, stat, readFile } from
 import { basename, extname, dirname, join, relative, isAbsolute } from 'node:path'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
+import { createInterface } from 'node:readline'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
@@ -85,7 +86,11 @@ function cliFlags(target: Target, delivery?: Delivery) {
   return ['--online', value]
 }
 
-export async function runBuild({ root, project, appDir, target, delivery }: BuildInput, dryRun: boolean) {
+export async function runBuild(
+  { root, project, appDir, target, delivery }: BuildInput,
+  dryRun: boolean,
+  progress?: (text: string) => void,
+) {
   const body = encodeProject(project)
   const scratch = await mkdtemp(join(tmpdir(), 'erb-studio-'))
   try {
@@ -99,22 +104,64 @@ export async function runBuild({ root, project, appDir, target, delivery }: Buil
           join(root, 'packages', 'cli', 'index.ts'),
         ]
       : [join(root, 'lib', 'cli', 'index.js')]
-    const { stdout } = await promisify(execFile)(
+    const flags = [
+      '--json',
+      '--project',
+      file,
+      '--app-dir',
+      appDir,
+      '--' + targetSchema.parse(target),
+      ...cliFlags(target, delivery),
+    ]
+    const checks: { id: string; status: string; message: string; fix?: string }[] = []
+    if (dryRun) {
+      const { stdout } = await promisify(execFile)('node', [...cli, 'doctor', ...flags], {
+        cwd: appDir,
+        windowsHide: true,
+        timeout: 60000,
+      })
+      const report = z
+        .object({
+          data: z.object({
+            checks: z.array(
+              z.object({
+                id: z.string(),
+                status: z.string(),
+                message: z.string(),
+                fix: z.string().optional(),
+              }),
+            ),
+          }),
+        })
+        .parse(JSON.parse(stdout))
+      checks.push(...report.data.checks)
+      const failure = checks.find((c) => c.status === 'error' && c.id !== 'webview2')
+      if (failure) throw Error(failure.message + ' · ' + failure.fix)
+    }
+    const command = promisify(execFile)(
       'node',
-      [
-        ...cli,
-        'build',
-        '--json',
-        '--project',
-        file,
-        '--app-dir',
-        appDir,
-        '--' + targetSchema.parse(target),
-        ...cliFlags(target, delivery),
-        ...(dryRun ? ['--dry-run'] : []),
-      ],
+      [...cli, 'build', ...flags, '--progress', ...(dryRun ? ['--dry-run'] : [])],
       { cwd: appDir, shell: false, windowsHide: true, timeout: 1_800_000, maxBuffer: 4_000_000 },
     )
+    if (progress && command.child.stderr)
+      createInterface({ input: command.child.stderr }).on('line', (line) => {
+        if (!line.startsWith('ERB_PROGRESS ')) return
+        try {
+          const { message } = JSON.parse(line.slice(13))
+          if (typeof message === 'string') progress(message.slice(0, 300))
+        } catch {
+          progress('无法解析构建阶段')
+        }
+      })
+    const { stdout } = await command.catch((error) => {
+      let reason = ''
+      try {
+        reason = JSON.parse(error.stdout).message
+      } catch {
+        reason = error.killed ? '构建超时' : '请检查本机工具链和依赖'
+      }
+      throw Error(String(reason).slice(0, 480))
+    })
     const { data: output } = z
       .object({ result: z.literal(true), data: resultSchema })
       .parse(JSON.parse(stdout))
@@ -130,12 +177,21 @@ export async function runBuild({ root, project, appDir, target, delivery }: Buil
     )
       throw new Error('构建输出目录不匹配')
     const files = []
+    const roles = new Map<string, string>()
+    if (!dryRun && output.artifacts.length) {
+      const file = join(expected, 'erb-manifest.json')
+      if ((await realpath(file)) !== file || (await stat(file)).size > 262144) throw Error('产物清单无效')
+      const manifest = z
+        .object({ artifacts: z.array(z.object({ path: z.string(), role: z.string() })) })
+        .parse(JSON.parse(await readFile(file, 'utf8')))
+      for (const a of manifest.artifacts) roles.set(a.path, a.role)
+    }
     for (const path of output.artifacts) {
       const actual = await realpath(path)
       if (dirname(actual) !== expected) throw Error('产物不在输出目录')
       const info = await stat(actual)
       if (!info.isFile()) throw Error('产物类型无效')
-      files.push({ name: basename(actual), size: info.size })
+      files.push({ name: basename(actual), size: info.size, role: roles.get(basename(actual)) })
     }
     return {
       outputDir: expected,
@@ -143,6 +199,7 @@ export async function runBuild({ root, project, appDir, target, delivery }: Buil
       arch: output.arch,
       shellBytes: output.shellBytes,
       files,
+      checks,
     }
   } finally {
     await rm(scratch, { recursive: true, force: true, maxRetries: 3 })

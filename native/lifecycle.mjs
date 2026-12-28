@@ -3,11 +3,22 @@ import { strict as assert } from 'node:assert'
 import { randomBytes } from 'node:crypto'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
-  readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { cache, electronGuid, root, toolchain } from './build.mjs'
+import electron from 'electron'
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('本测试只支持 Windows x64。')
 const name = 'erb-test-' + randomBytes(8).toString('hex')
@@ -27,8 +38,11 @@ const uninstall = join(target, 'Uninstall ' + name + '.exe')
 
 /** @param {string} path @param {string} field */
 function registered(path, field) {
-  const result = spawnSync(reg, ['query', path, '/v', field, '/reg:64'],
-    { windowsHide: true, encoding: 'utf8', timeout: 15000 })
+  const result = spawnSync(reg, ['query', path, '/v', field, '/reg:64'], {
+    windowsHide: true,
+    encoding: 'utf8',
+    timeout: 15000,
+  })
   assert.ifError(result.error)
   if (result.status === 1) return ''
   assert.equal(result.status, 0)
@@ -44,10 +58,16 @@ function build(version) {
   const pkg = JSON.parse(readFileSync(join(example, 'package.json'), 'utf8'))
   pkg.name = name
   pkg.version = version
-  pkg.erb = { components: [
-    { id: 'samples', label: '示例数据', file: 'optional/samples.txt', selected: false },
-    { id: 'music', label: '音乐列表', file: 'optional/music.json', selected: true }
-  ] }
+  const dist = dirname(electron)
+  if (readFileSync(join(dist, 'version'), 'utf8').trim() === pkg.devDependencies.electron) {
+    pkg.build.electronDist = dist
+  }
+  pkg.erb = {
+    components: [
+      { id: 'samples', label: '示例数据', file: 'optional/samples.txt', selected: false },
+      { id: 'music', label: '音乐列表', file: 'optional/music.json', selected: true },
+    ],
+  }
   mkdirSync(join(dir, 'optional'))
   writeFileSync(join(dir, 'optional/samples.txt'), version)
   writeFileSync(join(dir, 'optional/music.json'), '[]')
@@ -55,9 +75,18 @@ function build(version) {
   writeFileSync(config, JSON.stringify(project))
   writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg))
   for (const entry of ['main.cjs', 'index.html']) copyFileSync(join(example, entry), join(dir, entry))
-  execFileSync(process.execPath, ['--import', 'tsx', cli, 'build', '--project', config, '--win'],
-    { cwd: resolve(root, '..'), stdio: 'inherit', windowsHide: true, timeout: 420000 })
+  execFileSync(process.execPath, ['--import', 'tsx', cli, 'build', '--project', config, '--win'], {
+    cwd: resolve(root, '..'),
+    stdio: 'inherit',
+    windowsHide: true,
+    timeout: 420000,
+  })
   const prefix = join(dir, 'release/win', name + '-' + version)
+  const entries = JSON.parse(readFileSync(join(dir, 'release/win/erb-manifest.json'), 'utf8')).artifacts
+  const shell =
+    entries.find(/** @param {{role: string}} item */ (item) => item.role === 'setup').size -
+    entries.find(/** @param {{role: string}} item */ (item) => item.role === 'nsis').size
+  assert.ok(shell > 0 && shell <= 800 * 1024, '安装外壳增量超出 800 KiB')
   return { outer: prefix + '-Setup.exe', inner: prefix + '-nsis.exe' }
 }
 
@@ -71,15 +100,24 @@ function execute(exe, args) {
 /** @param {string} exe */
 async function checkWelcome(exe) {
   const tc = toolchain(work, false)
-  execFileSync(tc.cl, [...tc.flags, join(root, 'window-test.cpp'), '/Fe:window-test.exe',
-    ...tc.link, 'gdi32.lib'], { cwd: work, windowsHide: true, timeout: 30000 })
-  const child = spawn(exe, [], { cwd: work, stdio: 'ignore',
-    env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(work, 'profile') } })
+  execFileSync(
+    tc.cl,
+    [...tc.flags, join(root, 'window-test.cpp'), '/Fe:window-test.exe', ...tc.link, 'gdi32.lib'],
+    { cwd: work, windowsHide: true, timeout: 30000 },
+  )
+  const child = spawn(exe, [], {
+    cwd: work,
+    stdio: 'ignore',
+    env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(work, 'profile') },
+  })
   const closed = once(child, 'close')
   try {
     assert.ok(child.pid)
-    const probe = spawnSync(join(work, 'window-test.exe'), [String(child.pid)],
-      { cwd: work, windowsHide: true, timeout: 32000 })
+    const probe = spawnSync(join(work, 'window-test.exe'), [String(child.pid)], {
+      cwd: work,
+      windowsHide: true,
+      timeout: 32000,
+    })
     assert.ifError(probe.error)
     assert.equal(probe.status, 0, '安装器窗口检查失败，阶段 ' + probe.status)
     const [code] = await once(child, 'exit', { signal: AbortSignal.timeout(5000) })
@@ -111,8 +149,16 @@ function checkChoices(version) {
 async function removeDemo() {
   checkOwner()
   execute(uninstall, ['/currentuser', '/S'])
-  for (let i = 0; i < 120 && (existsSync(program) || existsSync(uninstall) ||
-    registered(uninstallKey, 'DisplayVersion') || registered(key, 'InstallLocation')); i++) await sleep(250)
+  for (
+    let i = 0;
+    i < 120 &&
+    (existsSync(program) ||
+      existsSync(uninstall) ||
+      registered(uninstallKey, 'DisplayVersion') ||
+      registered(key, 'InstallLocation'));
+    i++
+  )
+    await sleep(250)
   assert.equal(existsSync(program), false)
   assert.equal(existsSync(uninstall), false)
   assert.equal(registered(uninstallKey, 'DisplayVersion'), '')

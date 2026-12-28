@@ -91,4 +91,4 @@ Windows 需要 Visual Studio C++ x64 Build Tools 和 Windows SDK，首次构建�
 
 构建命令固定 `publish: never`。自动更新由业务项目的 electron-updater 和已有发布源负责。按应用独立配置 build.publish，核对更新清单、版本及哈希后再发布。Windows 更新源使用 NSIS 内包及其 blockmap，macOS 保留 ZIP。示例未配置更新服务器。
 
-[手动工作流](../.github/workflows/installers.yml) 在四种构建节点打包 CLI，在工作区外安装测试，再构建视频示例并校验清单。CLI 归档、应用安装包和清单留存七天，仅供内部试验。工作流不注入证书，不上传到业务发布源。发布验收仍需在目标平台验证签名、首次引导、更新与卸载。
+[候选工作流](../.github/workflows/installers.yml) 在五种构建节点复用一份 CLI 归档，独立接入后构建示例和 Studio。日常验证不发布，正式签名和发布需单独授权。详见[发行与验收](Distribution.md)。

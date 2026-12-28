@@ -6,7 +6,13 @@ Windows 将 React 页面和 NSIS 安装包一起封装到离线 `Setup.exe`。ma
 
 ![ERB Studio 设计画布，左侧管理页面和图层，右侧编辑安装按钮属性](doc/images/workspace.png)
 
-## ERB 1.0
+## ERB 2.0 候选版
+
+首次制作可以选择「快速配置」，读取应用信息，选择模板、品牌和安装选项，再进入交互预览。设计、流程与快速配置共用当前工程。点击「构建」选择可信应用目录，预检通过后确认构建。在结果中核对文件角色和清单，再启动品牌安装包。
+
+![快速配置和英文安装界面](doc/images/quick.png)
+
+独立设计器与 CLI 使用相同版本。参阅[工具准备](doc/Tools.md)、[CLI 诊断与迁移](doc/CLI.md)、[独立分发和回退](doc/Distribution.md)和[验收记录](doc/step/ERB/2.0.md)。此版本尚未正式发布。
 
 默认模板为「云境」。[模板库](doc/templates.md)保留 5 套经典模板，新增 14 套原创场景。Studio 可搜索和预览模板，复用整个设计或只替换样式。仅换样式会保留原坐标、文案、操作和安装策略，跨布局复用时请复核文字和背景。
 
@@ -16,10 +22,10 @@ Windows 将 React 页面和 NSIS 安装包一起封装到离线 `Setup.exe`。ma
 
 ## 在业务项目中使用 CLI
 
-使用 Node.js 24。当前版本通过本地 npm 包交付，尚未发布到公共注册表。在已安装依赖的 ERB 源码根目录运行 `pnpm package:cli`，得到 `release/cli/electron-react-builder-1.0.0.tgz`。已有该文件可直接从这一步开始，在自己的 Electron 应用根目录执行以下命令，将归档路径换成本机的位置。
+使用 Node.js 24。在已安装依赖的 ERB 源码根目录运行 `pnpm package:cli`，得到 `release/cli/electron-react-builder-2.0.0-rc.1.tgz`。已有该文件可直接从这一步开始，在自己的 Electron 应用根目录执行以下命令，将归档路径换成本机的位置。
 
 ```powershell
-pnpm add -D "D:\Code\electron-react-builder\release\cli\electron-react-builder-1.0.0.tgz"
+pnpm add -D "D:\Code\electron-react-builder\release\cli\electron-react-builder-2.0.0-rc.1.tgz"
 pnpm exec erb init --template skyline
 pnpm exec erb studio
 ```
@@ -132,7 +138,7 @@ macOS 和 Linux 应用还需在创建主窗口前调用 `showOnboarding()`。参
 ## 编辑与复用
 
 - Ctrl+Z 撤销，Ctrl+Y 重做，Ctrl+C/V 复制粘贴，Ctrl+D 复制一份，Ctrl+G 组合或取消组合。方向键微调，Shift 加方向键移动 10 像素。
-- 点击「保存工程」写出可携带素材的完整 .erb。大工程请手动保存，本地草稿受浏览器存储配额限制。
+- 桌面端 Ctrl+S 保存完整工程，Ctrl+Shift+S 另存。精简配置首次保存需另存为完整 .erb。每个工程的本地草稿独立存储，切换工程会清空撤销历史。手动保存后仍需确认 CLI 的工程引用。
 - 选中多个图层后点击「保存为组件组」。组件库可再次插入、用当前选择升级版本或删除。已插入的实例保留插入时的快照。
 - 应用名称旁的下拉菜单可「复用工程」。从另一份工程复制页面、合并组件库、替换流程或导入模板。组件库按名字匹配，高版本覆盖低版本，工程变量冲突时保留当前值。替换模板会重建页面和流程，操作可撤销。
 - 在业务仓库维护精简版 erb.json 可将品牌配置与公共模板分开。完整工程是独立快照。v1 默认沿用原脚本，v2 默认启用托管脚本。已有 v1 安装目录没有托管归属标记，发布升级前需规划迁移，或继续使用 legacy。
@@ -148,6 +154,7 @@ macOS 和 Linux 应用还需在创建主窗口前调用 `showOnboarding()`。参
 | pnpm test:nsis | 在隔离示例上实测托管安装、升级、故障注入、回滚与卸载 |
 | pnpm test:native | 在 Windows 交互桌面检查实包欢迎页、最小化恢复，再安装、升级和卸载隔离演示应用 |
 | pnpm package:studio | 生成 Windows 免安装设计器和工作区启动入口 |
+| pnpm package:studio:dist | 生成当前平台独立 Studio 及校验清单 |
 | pnpm package:cli | 构建命令行、API、离线页面和 Studio，打成可安装的 .tgz |
 | pnpm test:cli | 在临时应用安装刚生成的 .tgz，验证命令与 Node API，Windows 上另测设计器构建与真实安装包 |
 | pnpm erb --help | 查看 CLI 选项 |

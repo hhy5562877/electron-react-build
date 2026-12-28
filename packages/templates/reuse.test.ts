@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createProject, templateNames } from './index.ts'
-import { reuse, changes } from './reuse.ts'
+import { createProject, templateNames, applyTemplate } from './index.ts'
+import { reuse, changes, reuseReport } from './reuse.ts'
+import { resolveTheme } from './theme.ts'
+import { visualIssues } from '../editor/visual.ts'
 import { parseProject, bindText, validateProject } from '../schema/index.ts'
 import { compileHtml } from '../renderer/compile.ts'
 
@@ -13,6 +15,29 @@ test('19 套模板均可独立序列化和校验', () => {
     assert.deepEqual(validateProject(project), [])
     assert.deepEqual(parseProject(JSON.parse(JSON.stringify(project))), project)
     assert.notEqual(project.pages, createProject(name).pages)
+  }
+})
+test('换肤不迁移 v1 或覆盖 v2 的安装策略、品牌和应用身份', () => {
+  for (const schemaVersion of [1, 2] as const) {
+    const project = createProject('modern')
+    project.schemaVersion = schemaVersion
+    if (schemaVersion === 2)
+      project.installation = {
+        mode: 'custom',
+        scope: 'machine',
+        script: 'scripts/custom.nsi',
+        rollback: false,
+        allowDowngrade: true,
+      }
+    project.app.appId = 'test.production'
+    project.brand.primaryColor = '#123456'
+    for (const id of Object.keys(templateNames)) {
+      const result = parseProject(applyTemplate(id, project))
+      assert.equal(result.schemaVersion, schemaVersion, id)
+      assert.equal(result.template, id)
+      for (const key of ['installation', 'app', 'features', 'brand', 'targets'] as const)
+        assert.deepEqual(result[key], project[key], id + '/' + key)
+    }
   }
 })
 test('跨工程替换保留应用身份与品牌，复制单页独立分配标识', () => {
@@ -94,6 +119,37 @@ test('不接受未知版本、命令、重复标识和外部素材', () => {
   assert.throws(() => parseProject({ ...p, command: 'external' }))
   assert.throws(() => parseProject({ ...p, pages: [p.pages[0], ...p.pages] }))
   assert.throws(() => parseProject({ ...p, brand: { ...p.brand, logo: 'https://example.invalid/logo.png' } }))
+})
+test('主题复用保留局部覆盖，视觉检查可定位隐藏操作和越界', () => {
+  const a = createProject(),
+    b = createProject('modern')
+  a.theme = { font: 'arial', radius: 18, shadow: true, animation: 'fade', spacing: 6 }
+  const p = reuse(a, b, 'theme')
+  assert.deepEqual(p.theme, a.theme)
+  assert.deepEqual(p.pages, b.pages)
+  const cta = p.pages[0].layers.find((l) => l.id === 'primary')!
+  assert.equal(resolveTheme(cta, p).radius, 18)
+  cta.prop.theme = 'local'
+  assert.equal(resolveTheme(cta, p).radius, cta.radius)
+  cta.x = -20
+  cta.action = 'none'
+  cta.fill = cta.color
+  p.pages[0].layers.find((l) => l.id === 'link')!.hidden = true
+  const issues = visualIssues(p).filter((i) => i.page === 'welcome')
+  for (const item of ['超出画布', '没有绑定', '对比度偏低', '缺少可用'])
+    assert.ok(issues.some((i) => i.message.includes(item)))
+})
+test('零匹配和组件冲突在复用前说明，目标工程保持原样', () => {
+  const a = createProject(),
+    b = createProject('modern')
+  a.pages.forEach((page) => (page.id = 'other-' + page.id))
+  assert.equal(reuseReport(a, b, 'style').blocked, true)
+  assert.throws(() => reuse(a, b, 'style'), /匹配/)
+  a.library = [{ name: '已有组件', version: 1, layers: [] }]
+  b.library = [{ name: '已有组件', version: 2, layers: [] }]
+  const report = reuseReport(a, b, 'library')
+  assert.equal(report.blocked, true)
+  assert.match(report.skipped[0], /v2/)
 })
 test('离线成品中的工程内容不能跳出 JSON 脚本元素', async () => {
   const p = createProject()

@@ -40,6 +40,13 @@ FunctionEnd
 Section "Uninstall"
   !insertmacro erbCheckProcess
   !insertmacro setLinkVars
+  !ifmacrodef erbBeforeUninstall
+    ClearErrors
+    !insertmacro erbBeforeUninstall
+    ${If} ${Errors}
+      !insertmacro erbFail 1603
+    ${EndIf}
+  !endif
   SetOutPath "$TEMP"
   ClearErrors
   RMDir /r "$INSTDIR"
@@ -47,13 +54,19 @@ Section "Uninstall"
     !insertmacro erbFail 32
   ${EndIf}
   !ifndef DO_NOT_CREATE_DESKTOP_SHORTCUT
-    Delete "$oldDesktopLink"
+    ReadRegStr $0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" ERB_DesktopShortcut
+    ${If} $0 != "0"
+      Delete "$oldDesktopLink"
+    ${EndIf}
   !endif
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     Delete "$oldStartMenuLink"
   !endif
   !ifmacrodef unregisterFileAssociations
     !insertmacro unregisterFileAssociations
+  !endif
+  !ifdef ERB_ASSOCIATIONS
+    !insertmacro erbAssociations erbReleaseClass
   !endif
   !ifndef INSTALL_MODE_PER_ALL_USERS
     ${If} $erbDeleteData == 1

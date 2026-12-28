@@ -19,7 +19,8 @@ async function main() {
     const { version } = await import('./runtime.ts')
     return success({ version }, version)
   }
-  const { initProject, build, verifyManifest } = await import('./api.ts')
+  const { initProject, build, verifyManifest, doctor, inspect, analyze, prepareTools, previewMigration } =
+    await import('./api.ts')
   switch (args.command) {
     case 'templates': {
       const { listTemplates, templatePreview } = await import('./tools.ts')
@@ -35,11 +36,98 @@ async function main() {
       return success(await nsisCommand(args.sub, args.config, args.build.output))
     }
     case 'doctor': {
-      const { doctor } = await import('./tools.ts')
-      return success(await doctor())
+      const report = await doctor({ ...args.config, ...args.build })
+      const plain = [
+        report.target + ' / ' + report.targetArch + ' · ' + report.formats.join(', '),
+        ...report.checks.map(
+          (item) => '[' + item.status + '] ' + item.message + (item.fix ? ' · ' + item.fix : ''),
+        ),
+        ...(report.windows ? ['SDK ' + report.windows.sdk.archive] : []),
+      ].join('\n')
+      if (args.strict && !report.ready) {
+        stdout(
+          (json
+            ? JSON.stringify({
+                result: false,
+                code: 'ERB_DOCTOR_FAILED',
+                data: report,
+                message: '构建环境检查未通过',
+                request_id,
+              })
+            : plain) + '\n',
+        )
+        process.exitCode = 1
+        return
+      }
+      return success(report, plain)
+    }
+    case 'tools': {
+      const result = await prepareTools({ from: args.from })
+      return success(result, 'WebView2 SDK ' + result.version + ' 已校验 · ' + result.archive)
+    }
+    case 'inspect':
+      return success(await inspect({ ...args.config, ...args.build }))
+    case 'migrate':
+      return success(await previewMigration(args.config))
+    case 'analyze': {
+      const report = await analyze({ ...args.config, manifest: args.manifest })
+      const size = (n: number) => (n / 1024).toFixed(1) + ' KiB'
+      return success(
+        report,
+        [
+          '基础运行时 ' +
+            size(report.baseBytes) +
+            ' · 动画播放器 ' +
+            size(report.playerBytes) +
+            ' · 离线 HTML ' +
+            size(report.htmlBytes),
+          '图片 ' +
+            size(report.mediaBytes.images) +
+            ' · 视频 ' +
+            size(report.mediaBytes.video) +
+            ' · Lottie ' +
+            size(report.mediaBytes.lottie),
+          '去重后素材 ' +
+            size(report.mediaBytes.unique) +
+            ' · 重复素材 ' +
+            size(report.mediaBytes.duplicates),
+          ...(report.shellBytes !== undefined ? ['安装外壳增量 ' + size(report.shellBytes)] : []),
+          ...report.artifacts.map((item) => item.path + ' · ' + size(item.size)),
+          ...report.suggestions,
+        ].join('\n'),
+      )
     }
     case 'init': {
-      const file = await initProject({ ...args.config, template: args.template })
+      const options = { ...args.config, template: args.template }
+      if (args.interactive) {
+        const { createInterface } = await import('node:readline')
+        const { listTemplates } = await import('./tools.ts')
+        const rl = createInterface({ input: process.stdin, output: process.stderr })
+        const lines = rl[Symbol.asyncIterator]()
+        const ask = async (label: string) => {
+          process.stderr.write(label)
+          const answer = await lines.next()
+          if (answer.done) throw Error('已取消初始化')
+          return answer.value.trim()
+        }
+        try {
+          if (!options.template) {
+            const list = listTemplates()
+            process.stderr.write(
+              list.map((t, i) => i + 1 + '. ' + t.name + ' (' + t.id + ')').join('\n') + '\n',
+            )
+            const value = await ask('选择模板编号或标识 [skyline] ')
+            options.template = list[Number(value) - 1]?.id ?? (value || 'skyline')
+          }
+          if (!options.project)
+            options.project = (await ask('新工程文件 [默认在应用目录创建 erb.json] ')) || undefined
+          if (!['y', 'yes', '是'].includes((await ask('确认创建工程？[y/N] ')).toLowerCase()))
+            throw Error('已取消初始化')
+        } finally {
+          rl.close()
+        }
+      }
+      const file = await initProject(options)
       return success({ file }, file)
     }
     case 'verify': {
@@ -50,7 +138,8 @@ async function main() {
       const result = await build({
         ...args.config,
         ...args.build,
-        onProgress: (message) => console.error(message),
+        onProgress: (message) =>
+          console.error(args.progress ? 'ERB_PROGRESS ' + JSON.stringify({ message }) : message),
       })
       return success(result)
     }

@@ -1,27 +1,75 @@
-name: ERB example installers
+name: ERB 候选与发布
 
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      release:
+        description: '已授权签名与公开发布，必须从匹配版本标签运行'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.4.2
+      - run: pnpm install --frozen-lockfile
+      - if: inputs.release
+        run: |
+          test "$GITHUB_REF" = "refs/tags/v$(node -p 'require("./package.json").version')"
+      - run: pnpm package:cli
+      - run: |
+          cd release/cli
+          sha256sum *.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: erb-cli
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: release/cli/
   installers:
+    needs: package
+    environment: ${{ inputs.release && 'release-signing' || 'test' }}
+    env:
+      ERB_REQUIRE_SIGNATURE: ${{ inputs.release && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: windows-2025
             target: win
+            arch: x64
           - runner: ubuntu-24.04
             target: linux
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            target: linux
+            arch: arm64
           - runner: macos-15
             target: mac
+            arch: arm64
           - runner: macos-15-intel
             target: mac
+            arch: x64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
@@ -34,23 +82,77 @@ jobs:
           version: 12.4.2
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      - name: Pack ERB CLI
-        run: pnpm package:cli
+      - if: runner.os != 'Windows'
+        run: pnpm build:cli
+      - uses: actions/download-artifact@v6
+        with:
+          name: erb-cli
+          path: release/cli
+      - name: 检查归档与构建机架构
+        shell: bash
+        run: |
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
+          cd release/cli
+          node -e "const fs=require('node:fs');const [hash,name]=fs.readFileSync('SHA256SUMS','utf8').trim().split(/\s+/);require('node:assert/strict').equal(hash,require('node:crypto').createHash('sha256').update(fs.readFileSync(name)).digest('hex'))"
       - name: Test CLI installation in a separate project
         run: pnpm test:cli
+      - name: 制作工具包并验证空缓存离线导入
+        if: runner.os != 'Linux'
+        run: node scripts/tools-smoke.mjs
+      - name: 制作工具包并验证空缓存离线导入（Linux）
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/tools-smoke.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: erb-tools-${{ matrix.runner }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            release/tools/*.tgz
+            release/tools/*.tgz.sha256
+      - if: runner.os == 'Windows'
+        run: pnpm test:templates
+      - if: runner.os == 'Windows'
+        run: pnpm test:ui
+      - if: runner.os == 'Windows'
+        run: pnpm test:nsis
+      - if: runner.os == 'Windows'
+        run: pnpm test:native
       - name: Build example
-        run: pnpm erb build --project examples/video/erb.json --${{ matrix.target }}
+        run: pnpm erb build --project examples/video/erb.json --${{ matrix.target }} --${{ matrix.arch }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Verify example artifacts
         run: pnpm erb verify --manifest examples/video/release/${{ matrix.target }}/erb-manifest.json
+      - name: 打包 Studio
+        run: node scripts/package-studio.mjs --dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ inputs.release && 'true' || 'false' }}
+          CSC_LINK: ${{ inputs.release && runner.os == 'macOS' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ inputs.release && runner.os == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          WIN_CSC_LINK: ${{ inputs.release && runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ inputs.release && runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ inputs.release && runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.release && runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ inputs.release && runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+      - if: runner.os != 'Linux'
+        run: node scripts/distribution-smoke.mjs
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/distribution-smoke.mjs
       - uses: actions/upload-artifact@v7
         with:
-          name: erb-cli-${{ matrix.runner }}
+          name: erb-studio-${{ matrix.runner }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-          path: release/cli/electron-react-builder-*.tgz
+          path: |
+            release/studio/candidate-*/*.zip
+            release/studio/candidate-*/*.dmg
+            release/studio/candidate-*/*.AppImage
+            release/studio/candidate-*/*.deb
+            release/studio/candidate-*/studio-manifest.json
+            release/studio/candidate-*/studio.png
       - uses: actions/upload-artifact@v7
         with:
           name: video-demo-${{ matrix.runner }}
@@ -65,3 +167,57 @@ jobs:
             examples/video/release/*/*.AppImage
             examples/video/release/*/*.yml
             examples/video/release/*/erb-manifest.json
+  publish:
+    if: inputs.release && startsWith(github.ref, 'refs/tags/v')
+    needs: installers
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: erb-*
+          path: out
+      - name: 检查候选版本和摘要
+        run: |
+          set -euo pipefail
+          cd out/erb-cli
+          sha256sum -c SHA256SUMS
+          test "$GITHUB_REF_NAME" = "v$(tar xOf *.tgz package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
+          cd ..
+          tools=(erb-tools-*)
+          test "${#tools[@]}" -eq 5
+          for dir in "${tools[@]}"; do
+            (
+              cd "$dir"
+              archives=(*.tgz)
+              test "${#archives[@]}" -eq 1
+              sha256sum "${archives[0]}" | cmp - "${archives[0]}.sha256"
+              cp "${archives[0]}" ..
+            )
+          done
+          for target in win32-x64 linux-x64 linux-arm64 darwin-arm64 darwin-x64; do
+            test -f "erb-tools-${GITHUB_REF_NAME#v}-$target.tgz"
+          done
+          find erb-studio-* -type f ! -name '*.png' ! -name '*.json' -exec cp {} . \;
+          cp "erb-cli/electron-react-builder-${GITHUB_REF_NAME#v}.tgz" .
+          sha256sum *.tgz *.zip *.dmg *.deb *.AppImage > SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 15
+      - name: 发布 CLI、离线工具包和桌面版
+        run: |
+          set -euo pipefail
+          cd out
+          channel=latest
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then channel=next; flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --draft "${flags[@]}" *.tgz *.zip *.dmg *.deb *.AppImage SHA256SUMS
+          npm publish "./electron-react-builder-${GITHUB_REF_NAME#v}.tgz" --ignore-scripts --access public --provenance --tag "$channel"
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+        env:
+          GH_TOKEN: ${{ github.token }}

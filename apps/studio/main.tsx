@@ -18,6 +18,7 @@ import {
   FilePlus2,
   CheckCircle2,
   ShieldCheck,
+  WandSparkles,
 } from 'lucide-react'
 import { useEditor } from '../../packages/editor/useEditor.ts'
 import { Canvas } from '../../packages/editor/Canvas.tsx'
@@ -34,11 +35,13 @@ import './style.css'
 const Flow = lazy(() => import('../../packages/workflow/WorkflowEditor.tsx'))
 const Installation = lazy(() => import('./Installation.tsx'))
 const Build = lazy(() => import('./Build.tsx'))
+const Quick = lazy(() => import('./Quick.tsx'))
 function Studio() {
   const e = useEditor(),
     { p, say } = e
   const [source, setSource] = useState<Project>()
   const [panel, switchPanel] = useState('canvas')
+  const [quick, setQuick] = useState(false)
   const [flow, view] = useState(false),
     [modal, show] = useState(''),
     [menu, toggle] = useState(false)
@@ -49,11 +52,11 @@ function Studio() {
     show('')
     toggle(false)
   }
-  async function save() {
+  async function save(as = false) {
     try {
       const output = parseProject(p)
       if (window.studio) {
-        if (await window.studio.save(output)) say('工程已保存')
+        await e.write(as)
         return
       }
       const a = document.createElement('a')
@@ -70,12 +73,17 @@ function Studio() {
       if (merge) {
         setSource(project)
         show('reuse')
-      } else e.replace(project)
+      }
     }
     try {
       if (window.studio) {
-        const project = await window.studio.open()
-        if (project) read(project)
+        if (merge) {
+          const project = await window.studio.open()
+          if (project) read(project)
+        } else {
+          const record = await window.studio.document('open')
+          if (record) await e.switchFile(record.project, record.file, record)
+        }
         return
       }
       const input = document.createElement('input')
@@ -86,7 +94,9 @@ function Studio() {
           const file = input.files?.[0]
           if (!file) return
           if (file.size > 25_000_000) throw Error('工程文件太大')
-          read(parseProject(JSON.parse(await file.text())))
+          const loaded = parseProject(JSON.parse(await file.text()))
+          if (merge) read(loaded)
+          else await e.switchFile(loaded, 'browser:' + file.name + ':' + file.lastModified + ':' + file.size)
         } catch {
           say('请导入有效的完整 ERB 工程')
         }
@@ -103,15 +113,16 @@ function Studio() {
         return
       }
       if (modal) return
-      if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
         ev.preventDefault()
-        void save()
-      } else if (!flow) e.shortcut(ev)
+        void save(ev.shiftKey)
+      } else if (!flow && !quick) e.shortcut(ev)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
   const close = () => show('')
+  if (!e.ready) return <div role="status">正在载入工程…</div>
   return (
     <div className="app" onClick={() => menu && toggle(false)}>
       <header className="toolbar">
@@ -144,7 +155,7 @@ function Studio() {
         </div>
         {menu && (
           <div className="menu">
-            <button onClick={() => e.replace(createProject())}>
+            <button onClick={() => e.switchFile(createProject()).catch((err) => say(err.message))}>
               <FilePlus2 />
               新建工程
             </button>
@@ -152,7 +163,7 @@ function Studio() {
               <FolderOpen />
               打开工程
             </button>
-            <button onClick={save}>
+            <button onClick={() => save(true)}>
               <Save />
               另存为
             </button>
@@ -171,11 +182,27 @@ function Studio() {
           </div>
         )}
         <nav className="modes">
-          <button className={!flow ? 'on' : ''} onClick={() => view(false)}>
+          <button className={quick ? 'on' : ''} onClick={() => setQuick(true)}>
+            <WandSparkles />
+            快速配置
+          </button>
+          <button
+            className={!flow && !quick ? 'on' : ''}
+            onClick={() => {
+              setQuick(false)
+              view(false)
+            }}
+          >
             <PenTool />
             设计
           </button>
-          <button className={flow ? 'on' : ''} onClick={() => view(true)}>
+          <button
+            className={flow && !quick ? 'on' : ''}
+            onClick={() => {
+              setQuick(false)
+              view(true)
+            }}
+          >
             <Workflow />
             流程
           </button>
@@ -184,7 +211,7 @@ function Studio() {
           <button title="打开工程" onClick={() => open()}>
             <FolderOpen />
           </button>
-          <button title="保存工程" onClick={save}>
+          <button title="保存工程" onClick={() => save()}>
             <Save />
           </button>
           <button title="品牌与应用" onClick={() => show('settings')}>
@@ -204,7 +231,11 @@ function Studio() {
           </button>
         </div>
       </header>
-      {flow ? (
+      {quick ? (
+        <Suspense fallback={<div>加载配置…</div>}>
+          <Quick editor={e} show={show} />
+        </Suspense>
+      ) : flow ? (
         <Suspense fallback={<div>加载流程…</div>}>
           <Flow
             value={p.flow}
@@ -239,7 +270,10 @@ function Studio() {
         <CheckCircle2 size={13} color={problems.length ? '#d46b08' : '#199e73'} />
         {problems[0] ?? '工程校验通过'}
         <b />
-        {e.saved ? '本地草稿' : '正在保存…'}
+        <span className="file-state" title={e.doc?.file}>
+          {e.doc?.file.split(/[\\/]/).pop()} {e.doc?.compact ? '· 另存完整工程 ' : ''}
+          {!e.saved ? '草稿待保存' : e.dirty ? '草稿已保存 · 文件未保存' : e.doc ? '文件已载入' : '本地工程'}
+        </span>
         <i />v{p.app.version}
       </footer>
       {modal && (
@@ -253,6 +287,13 @@ function Studio() {
             <div className="preview">
               <div className="preview-bar">
                 <strong>交互预览</strong>
+                <small>
+                  {scenario === 'download' || scenario === 'network'
+                    ? '原生下载模拟'
+                    : scenario === 'uninstall'
+                      ? '确认后由原生接管'
+                      : '模拟操作'}
+                </small>
                 <b />
                 <select
                   aria-label="模拟场景"
@@ -261,6 +302,11 @@ function Studio() {
                 >
                   <option value="ok">正常安装</option>
                   <option value="upgrade">升级安装</option>
+                  <option value="reinstall">同版重装</option>
+                  <option value="downgrade">降级限制</option>
+                  <option value="busy">程序占用</option>
+                  <option value="network">网络中断</option>
+                  <option value="launch-failed">启动失败</option>
                   <option value="uninstall">卸载应用</option>
                   <option value="recovery">中断恢复</option>
                   <option value="rollback">失败回滚</option>
@@ -289,7 +335,12 @@ function Studio() {
           ) : modal === 'installation' || modal === 'build' ? (
             <Suspense fallback={<div className="dialog">加载中…</div>}>
               {modal === 'build' ? (
-                <Build project={p} close={close} change={() => show('installation')} />
+                <Build
+                  project={p}
+                  file={!e.dirty && !e.doc?.compact ? e.doc?.file : undefined}
+                  close={close}
+                  change={() => show('installation')}
+                />
               ) : (
                 <Installation editor={e} close={close} />
               )}

@@ -1,10 +1,20 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Package, FolderSearch, ShieldCheck, X } from 'lucide-react'
 import type { BuildSummary, Delivery, Target } from '../desktop/project-files.ts'
 import type { Preflight } from '../desktop/preload.ts'
 import { validateProject, type Project } from '../../packages/schema/index.ts'
 import { actions } from '../../packages/plugin-sdk/index.ts'
 import './installation.css'
+const roles: Record<string, string> = {
+  setup: '品牌安装包',
+  nsis: '内部更新包',
+  webSetup: '在线引导包',
+  archive: '归档',
+  channel: '渠道清单',
+  blockmap: '更新映射',
+  update: '更新元数据',
+  installer: '平台安装包',
+}
 
 function size(value: number) {
   return value < 1024
@@ -27,9 +37,15 @@ function Summary({ data }: { data: BuildSummary }) {
           安装外壳增量<span>{size(data.shellBytes)}</span>
         </div>
       )}
+      {data.checks.map((c) => (
+        <div className={'check-' + c.status} key={c.id}>
+          {c.status === 'ok' ? '✓ ' : '！'}
+          {c.message} {c.fix}
+        </div>
+      ))}
       {data.files.map((file) => (
         <div className="setting" key={file.name}>
-          {file.name}
+          {file.role && roles[file.role]} · {file.name}
           <span>{size(file.size)}</span>
         </div>
       ))}
@@ -41,10 +57,12 @@ export default function Build({
   project: p,
   close,
   change,
+  file,
 }: {
   project: Project
   close: () => void
   change: () => void
+  file?: string
 }) {
   const preferred = navigator.platform.startsWith('Mac')
     ? 'macos'
@@ -60,6 +78,44 @@ export default function Build({
   const [result, setResult] = useState<BuildSummary>()
   const [busy, start] = useState(false)
   const [notice, say] = useState('')
+  const [logs, log] = useState<string[]>([])
+  const [digest, hash] = useState('')
+  const [elapsed, time] = useState(0)
+  useEffect(() => window.installation?.onProgress((s) => log((rows) => [...rows.slice(-49), s])), [])
+  useEffect(() => {
+    if (!busy) return
+    const t = Date.now()
+    time(0)
+    const id = setInterval(() => time(Math.floor((Date.now() - t) / 1000)), 500)
+    return () => clearInterval(id)
+  }, [busy])
+  async function run(fn: () => Promise<string>) {
+    start(true)
+    say('处理中…')
+    try {
+      say(await fn())
+    } catch (err) {
+      say((err as Error).message.replace(/^.*Error: /, ''))
+    } finally {
+      start(false)
+    }
+  }
+  const args =
+    target === 'win' && (plan ?? result)?.formats.includes('nsis')
+      ? {
+          offline: ' --offline',
+          all: ' --all-installers',
+          fixed: ' --online fixed',
+          latest: ' --online latest',
+        }[delivery]
+      : ''
+  const command = file
+    ? 'npx --no-install erb build --project ' +
+      JSON.stringify(file.replaceAll('\\', '/')) +
+      ' --app-dir . --' +
+      target +
+      args
+    : ''
   const errors = validateProject(p, [...actions.keys()])
   const mode = p.installation?.mode ?? (p.schemaVersion === 1 ? 'legacy' : 'managed')
   function clear() {
@@ -70,6 +126,7 @@ export default function Build({
   async function submit() {
     if (!window.installation) return
     start(true)
+    log([])
     clear()
     try {
       if (plan) {
@@ -152,7 +209,51 @@ export default function Build({
         </>
       )}
       {(errors.length > 0 || !window.installation) && <p>{errors[0] ?? '请在桌面设计器中构建'}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {window.installation && !plan && !result && (
+        <details className="build-extras">
+          <summary>准备构建工具</summary>
+          <button
+            disabled={busy}
+            onClick={() =>
+              run(async () =>
+                (await window.installation!.prepare('download', '')) ? 'CLI 已就绪' : '已取消',
+              )
+            }
+          >
+            从 npm 下载
+          </button>
+          <input
+            disabled={busy}
+            placeholder="工具归档 SHA-256"
+            title="请选择与当前系统、架构和版本一致的 erb-tools 归档"
+            aria-label="CLI 校验值"
+            value={digest}
+            onChange={(ev) => hash(ev.target.value.trim())}
+          />
+          <button
+            disabled={busy || !/^[0-9a-f]{64}$/i.test(digest)}
+            onClick={() =>
+              run(async () =>
+                (await window.installation!.prepare('import', digest)) ? 'CLI 已就绪' : '已取消',
+              )
+            }
+          >
+            离线导入
+          </button>
+        </details>
+      )}
+      {notice && (
+        <p role="status">
+          {notice} · {elapsed} 秒
+        </p>
+      )}
+      {!!logs.length && (
+        <ol className="build-log" aria-live="polite">
+          {logs.map((s, i) => (
+            <li key={i}>{s}</li>
+          ))}
+        </ol>
+      )}
       {plan && (
         <>
           <p>{plan.appDir}</p>
@@ -160,7 +261,40 @@ export default function Build({
           <Summary data={plan} />
         </>
       )}
-      {result && <Summary data={result} />}
+      {result && (
+        <>
+          <Summary data={result} />
+          <div className="actions">
+            <button disabled={busy} onClick={() => run(() => window.installation!.artifact('folder'))}>
+              打开目录
+            </button>
+            {!!result.files.length && (
+              <button disabled={busy} onClick={() => run(() => window.installation!.artifact('verify'))}>
+                校验产物
+              </button>
+            )}
+            {result.files.some((f) => f.role === 'setup') && (
+              <button disabled={busy} onClick={() => run(() => window.installation!.artifact('launch'))}>
+                启动安装器
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {(result || plan) && (
+        <button
+          title={command || '请保存当前完整工程'}
+          disabled={busy || !command}
+          onClick={() =>
+            run(async () => {
+              await navigator.clipboard.writeText(command)
+              return '已复制，请在业务目录执行'
+            })
+          }
+        >
+          复制构建命令
+        </button>
+      )}
       <div className="actions">
         <button disabled={busy} onClick={close}>
           关闭

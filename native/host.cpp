@@ -1,5 +1,6 @@
 #include "installer.hpp"
 #include <shlwapi.h>
+#include <shellapi.h>
 #include <wrl.h>
 #include <WebView2.h>
 #include <thread>
@@ -76,6 +77,7 @@ struct Host {
             L",\"recovering\":" + (product.recoveryPath().empty() ? L"false" : L"true") +
             L",\"installedVersion\":" + quoted(wstring_view(product.setting(L"ERB_Version"))) +
             L",\"autoLaunch\":" + quoted(wstring_view(product.setting(L"ERB_AutoLaunch"))) +
+            L",\"desktopShortcut\":" + quoted(wstring_view(product.setting(L"ERB_DesktopShortcut"))) +
             L",\"requiredMB\":" + std::to_wstring(product.requiredMB) +
             L",\"components\":" + choices(product) +
             L",\"installed\":" + (hasApp(path, product) ? L"true" : L"false") +
@@ -102,7 +104,10 @@ struct Host {
         if (!check()) return;
         state(L"installing");
         auto flags = (noDesktop ? L" /S --no-desktop-shortcut" : L" /S") + componentFlags;
-        if (product.managed) flags += L" --erb-hwnd=" + std::to_wstring(reinterpret_cast<UINT_PTR>(hwnd));
+        if (product.managed) {
+            flags += noDesktop ? L" --erb-desktop=0" : L" --erb-desktop=1";
+            flags += L" --erb-hwnd=" + std::to_wstring(reinterpret_cast<UINT_PTR>(hwnd));
+        }
         if (!product.machine) flags += L" /D=" + path;
         try {
             worker = std::thread([this, flags] {
@@ -161,10 +166,13 @@ struct Host {
                     PostMessageW(hwnd, WM_CLOSE, 0, 0);
                 }
             }
-            else if (name == L"launch" && phase == L"success") {
+            else if (name == L"launch" && (phase == L"success" || phase == L"launch-error")) {
                 if (launch(path, product)) PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                else state(L"error", L"启动失败，请从开始菜单打开应用。", ERROR_OPEN_FAILED);
-            } else if (phase != L"success" && ready) {
+                else state(L"launch-error", L"已安装，启动应用失败", ERROR_OPEN_FAILED);
+            } else if (name == L"open-directory" && phase == L"launch-error") {
+                if (validPath(path) && validTarget(path, product))
+                    ShellExecuteW(hwnd, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            } else if (phase != L"success" && phase != L"launch-error" && ready) {
                 if (name == L"check") { if (check()) state(L"checked"); }
                 else if (name == L"browse" && !product.machine) {
                     browsing = true;

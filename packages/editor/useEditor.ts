@@ -2,10 +2,21 @@ import { useState, useEffect, useRef } from 'react'
 import { type Project, type Layer, type Page, layerSchema, parseProject, uid } from '../schema/index.ts'
 import { createProject, names } from '../templates/index.ts'
 import { controls } from '../plugin-sdk/index.ts'
+import { draft, type DocumentRef, type OpenDocument } from './drafts.ts'
+interface BusinessApp {
+  directory: string
+  app: Project['app']
+  logo: string
+  components: { id: string; label: string; selected: boolean }[]
+  placeholder: boolean
+}
 declare global {
   interface Window {
     studio?: {
       initial(): Promise<Project | null>
+      document(action: 'open' | 'initial'): Promise<OpenDocument | null>
+      chooseApp(): Promise<BusinessApp | null>
+      write(id: string | undefined, p: Project, as: boolean): Promise<DocumentRef | null>
       open(): Promise<Project | null>
       save(p: Project): Promise<boolean>
       build(p: Project, t: 'win' | 'linux' | 'mac'): Promise<string | null>
@@ -30,6 +41,14 @@ export function useEditor() {
   const back = useRef<Project[]>([]),
     ahead = useRef<Project[]>([]),
     clip = useRef<Layer[]>([])
+  const [doc, setDoc] = useState<DocumentRef>()
+  const [business, setBusiness] = useState<BusinessApp>()
+  const [keyName, setKey] = useState('untitled')
+  const [dirty, setDirty] = useState(false)
+  const [ready, setReady] = useState(false)
+  const latest = useRef(p)
+  latest.current = p
+  const pending = useRef(false)
   const [saved, setSaved] = useState(true),
     [notice, say] = useState('')
   const page = p.pages.find((a) => a.id === pageId) ?? p.pages[0]
@@ -42,30 +61,133 @@ export function useEditor() {
     return () => clearTimeout(t)
   }, [notice])
   useEffect(() => {
-    window.studio
-      ?.initial()
-      .then((v) => {
-        if (v) replace(v)
-      })
-      .catch(() => say('启动工程无效'))
+    async function bootstrap() {
+      const initial = await window.studio?.document('initial')
+      if (initial) await switchFile(initial.project, initial.file, initial)
+      else {
+        const last = localStorage.getItem('erb.lastDraft')
+        const recovered = await draft(last || 'untitled')
+        if (recovered) {
+          update(parseProject(recovered.project))
+          setKey(last || 'untitled')
+          setDirty(true)
+          say('已恢复本地草稿，请另存为或打开原文件')
+        }
+      }
+    }
+    bootstrap()
+      .catch((err) => say('恢复失败 · ' + err.message))
+      .finally(() => setReady(true))
   }, [])
   useEffect(() => {
-    if (saved) return
+    if (saved || !ready) return
     const id = setTimeout(() => {
-      try {
-        localStorage.setItem(key, JSON.stringify(p))
-        setSaved(true)
-      } catch {
-        say('本地空间不足，请手动保存工程')
-      }
-    }, 350)
+      void flush()
+        .then(() => {
+          if (latest.current === p) setSaved(true)
+        })
+        .catch(() => say('草稿保存失败，请手动保存工程'))
+    }, 200)
     return () => clearTimeout(id)
-  }, [p, saved])
+  }, [p, saved, ready, keyName])
+  useEffect(() => {
+    const guard = (ev: BeforeUnloadEvent) => {
+      if (!saved) {
+        ev.preventDefault()
+        ev.returnValue = true
+      }
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [saved])
+  async function flush() {
+    if (saved) return
+    await draft(keyName, { project: p, revision: doc?.revision })
+    localStorage.setItem('erb.lastDraft', keyName)
+  }
+  async function switchFile(
+    next: Project,
+    key: string = crypto.randomUUID(),
+    record?: DocumentRef,
+    app?: BusinessApp,
+  ) {
+    if (pending.current) throw Error('文件操作进行中')
+    pending.current = true
+    try {
+      await flush()
+      const recovery = await draft(key).catch(() => {
+        say('无法读取本地草稿')
+        return undefined
+      })
+      const restore =
+        !!recovery &&
+        window.confirm(
+          (recovery.revision !== record?.revision ? '原文件已更新，恢复后请另存。' : '') +
+            '恢复「' +
+            recovery.project.app.name +
+            '」未保存的草稿？',
+        )
+      const project = parseProject(restore ? recovery.project : next)
+      setBusiness(app)
+      setDoc(
+        record && {
+          ...record,
+          compact: record.compact || (restore && recovery.revision !== record.revision),
+        },
+      )
+      setKey(key)
+      back.current = []
+      ahead.current = []
+      clip.current = []
+      setSaved(!app || restore)
+      setDirty(restore || !!app)
+      update(project)
+      view(project.pages[0].id)
+      select([])
+    } finally {
+      pending.current = false
+    }
+  }
+  async function readBusiness(app: BusinessApp) {
+    const same = app.app.appId === p.app.appId && (!business || business.directory === app.directory)
+    const next = {
+      ...p,
+      app: app.app,
+      brand: { ...p.brand, logo: app.logo || p.brand.logo },
+      componentDefaults: same ? p.componentDefaults : undefined,
+    }
+    if (same) {
+      setBusiness(app)
+      commit(next)
+    } else {
+      await switchFile(next, 'app:' + app.directory + ':' + app.app.appId, undefined, app)
+    }
+  }
+  async function write(as = false) {
+    if (!window.studio || pending.current) return
+    pending.current = true
+    try {
+      const next = await window.studio.write(doc?.id, parseProject(p), as || !!doc?.compact)
+      if (!next) return
+      setDoc(next)
+      setKey(next.file)
+      setDirty(latest.current !== p)
+      setSaved(latest.current === p)
+      await draft(keyName, null).catch(() => say('旧草稿未能清除'))
+      if (keyName !== next.file) await draft(next.file, null)
+      if (localStorage.getItem('erb.lastDraft') === keyName) localStorage.removeItem('erb.lastDraft')
+      if (localStorage.getItem(key)) localStorage.removeItem(key)
+      say('工程已保存 · ' + next.file)
+    } finally {
+      pending.current = false
+    }
+  }
   function commit(next: Project) {
     if (p === next) return
     back.current = [...back.current.slice(-59), p]
     ahead.current = []
     update(next)
+    setDirty(true)
     setSaved(false)
   }
   function replace(next: Project) {
@@ -122,6 +244,7 @@ export function useEditor() {
     if (item) {
       to.current.push(p)
       update(item)
+      setDirty(true)
       setSaved(false)
     }
   }
@@ -184,6 +307,13 @@ export function useEditor() {
     ahead,
     notice,
     saved,
+    ready,
+    dirty,
+    doc,
+    readBusiness,
+    parts: business?.app.appId === p.app.appId ? business.components : [],
+    switchFile,
+    write,
     commit,
     replace,
     go,

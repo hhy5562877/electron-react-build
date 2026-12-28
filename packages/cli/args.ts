@@ -4,11 +4,16 @@ import { validateOutput } from '../builder/output.ts'
 
 export const help = `ERB · Electron 安装包设计与构建
 用法  erb [命令] [选项]
-  init      [--template skyline]      在应用内创建工程，不覆盖已有文件
+  init [--interactive] [--template skyline]   创建工程，不覆盖已有文件
   templates list | preview <模板>      列出模板或生成预览
   nsis export [-o installer]           导出可接管的完整脚本目录
   nsis inspect | validate             查看或静态检查安装策略与脚本
-  doctor                              检查构建工具和运行环境
+  doctor [--strict]                   按构建目标检查环境，严格模式遇阻返回非零
+  tools prepare                       下载并校验 WebView2 SDK
+  tools import --from <文件>           导入离线 WebView2 SDK 原始归档
+  inspect                             查看最终构建设置与安装策略
+  migrate --dry-run                   预览工程升级与安装策略影响，不改写文件
+  analyze [--manifest <路径>]          统计素材、运行时和已校验的产物体积
   studio                              打开可视化设计器
   validate                            校验工程和流程
   preview                             生成 .erb-build/preview.html
@@ -27,6 +32,7 @@ export const help = `ERB · Electron 安装包设计与构建
   --dir                               仅生成应用目录，不能与 --format 同时使用
   -o, --output <目录>                  应用内相对路径，默认 release/<平台>
   --dry-run                           预检配置，不写入构建产物
+  --progress                          标准错误按行输出 ERB_PROGRESS 与 JSON 进度
   --offline | --online fixed | --online latest | --all-installers
   --publish never                     仅本地构建，不上传
 通用选项
@@ -41,31 +47,34 @@ export const help = `ERB · Electron 安装包设计与构建
 const str = { type: 'string' } as const
 const flag = { type: 'boolean' } as const
 const project = ['config', 'project', 'app-dir', 'projectDir']
+const targetOptions = [
+  ...project,
+  'win',
+  'mac',
+  'linux',
+  'x64',
+  'arm64',
+  'format',
+  'dir',
+  'output',
+  'offline',
+  'online',
+  'all-installers',
+]
 const commands = {
   templates: [],
   nsis: [...project, 'output'],
-  doctor: [],
-  init: [...project, 'template'],
+  doctor: [...targetOptions, 'strict'],
+  tools: ['from'],
+  migrate: [...project, 'dry-run'],
+  inspect: targetOptions,
+  analyze: [...project, 'manifest'],
+  init: [...project, 'template', 'interactive'],
   studio: project,
   preview: project,
   validate: project,
   verify: ['manifest'],
-  build: [
-    ...project,
-    'win',
-    'mac',
-    'linux',
-    'x64',
-    'arm64',
-    'format',
-    'dir',
-    'output',
-    'dry-run',
-    'publish',
-    'offline',
-    'online',
-    'all-installers',
-  ],
+  build: [...targetOptions, 'dry-run', 'publish', 'progress'],
 }
 
 // 没有显式选择平台时，只检查组合是否可行。实际平台由应用配置和本机系统决定。
@@ -93,6 +102,10 @@ export function parseCommand(args: string[]) {
       config: { ...str, short: 'c' },
       project: str,
       template: str,
+      from: str,
+      interactive: flag,
+      strict: flag,
+      progress: flag,
       'app-dir': str,
       projectDir: str,
       win: { ...flag, short: 'w' },
@@ -116,10 +129,15 @@ export function parseCommand(args: string[]) {
   })
   const name = positionals[0] ?? 'build'
   const sub = positionals[1]
-  const count = name === 'templates' ? (sub === 'preview' ? 3 : 2) : name === 'nsis' ? 2 : 1
+  const count =
+    name === 'templates' ? (sub === 'preview' ? 3 : 2) : name === 'nsis' || name === 'tools' ? 2 : 1
   if (!Object.hasOwn(commands, name) || positionals.length > count)
     throw Error('命令或参数无效，请查看 erb --help')
   if (!v.help && !v.version) {
+    if (v.interactive && v.json) throw Error('--interactive 不支持 --json')
+    if (name === 'tools' && (!['prepare', 'import'].includes(sub) || (sub === 'import') !== !!v.from))
+      throw Error('请指定 tools prepare 或 tools import --from <SDK 归档>')
+    if (name === 'migrate' && !v['dry-run']) throw Error('迁移仅支持预览，请指定 migrate --dry-run')
     if (name === 'templates' && (!['list', 'preview'].includes(sub) || positionals.length !== count))
       throw Error('请指定 templates list 或 templates preview <模板>')
     if (
@@ -171,6 +189,10 @@ export function parseCommand(args: string[]) {
     help: v.help,
     version: v.version,
     json: v.json,
+    interactive: v.interactive,
+    strict: v.strict,
+    progress: v.progress,
+    from: v.from,
     manifest: v.manifest,
     sub,
     template: v.template ?? positionals[2],

@@ -19,6 +19,9 @@ test('Studio 自动打开应用工程，优先使用该项目的 Electron，不�
   const auto = await studioLaunch({ cwd: appDir })
   assert.equal(auto.project?.template, 'enterprise')
   assert.equal(auto.electron, electron)
+  assert.equal(auto.file, project)
+  assert.equal(auto.projectDir, appDir)
+  assert.equal(auto.inline, false)
   assert.deepEqual(await studioLaunch({ cwd, project }), auto)
   const pkg = join(appDir, 'package.json')
   await writeFile(
@@ -27,7 +30,10 @@ test('Studio 自动打开应用工程，优先使用该项目的 Electron，不�
       erb: { project: { ...auto.project, app: { ...auto.project!.app, name: '内联工程' } } },
     }),
   )
-  assert.equal((await studioLaunch({ cwd: appDir })).project?.app.name, '内联工程')
+  const inline = await studioLaunch({ cwd: appDir })
+  assert.equal(inline.project?.app.name, '内联工程')
+  assert.equal(inline.inline, true)
+  assert.equal(inline.file, pkg)
   await writeFile(pkg, JSON.stringify({ erb: { project: 'missing.erb' } }))
   await assert.rejects(studioLaunch({ cwd: appDir }), /未找到/)
 })

@@ -1,8 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import { Installer, type Runtime } from './Installer.tsx'
-import type { Project } from '../schema/index.ts'
+import { unpackMedia } from './media.ts'
 declare const ERB_MODE: Runtime
-const project: Project = JSON.parse(document.querySelector('#data')!.textContent!)
+const project = unpackMedia(JSON.parse(document.querySelector('#data')!.textContent!))
 function fit() {
   const root = document.querySelector<HTMLElement>('#root')!
   root.style.transform =

@@ -65,6 +65,8 @@ async function smoke(data) {
     const baseUrl = 'http://127.0.0.1:' + address.port + '/'
     const config = { baseUrl, testOnly: true }
     const [fixed, latest, manifest] = await buildOnline({ name, appId, version, setup, mode: 'all', config })
+    for (const file of [fixed, latest])
+      assert.ok((await stat(file)).size <= 300 * 1024, '在线引导程序超过 300 KiB')
     channel = await readFile(manifest, 'utf8')
     const hash = createHash('sha256').update(data).digest('hex')
     const saved = join(cwd, 'ERB-Test', hash + '.exe')

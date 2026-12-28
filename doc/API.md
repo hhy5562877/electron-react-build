@@ -2,6 +2,8 @@
 
 ## 独立 Node API
 
+2.0 候选版扩展了 Node API。新增 `doctor(options?)`、`inspect(options?)`、`analyze(options?)`、`previewMigration(options?)` 和 `prepareTools({from?})`。参数、诊断结果与离线 SDK 约束见 [CLI 契约](CLI.md)。这些接口仅在本地执行，无 HTTP 路由。预检读取应用元数据，实际构建只应在受信任的工程中运行。
+
 Node.js 24 支持 ESM 和 CommonJS，根包随附 TypeScript 声明。以下示例从业务项目运行，使用与命令行相同的[配置发现规则](Config.md)和[平台格式](Targets.md)。
 
 ```js
@@ -64,6 +66,12 @@ Windows NSIS 可选 `delivery` 为 `offline`、`fixed`、`latest` 或 `all`。�
 | 接口 | 通道 | 参数 | 返回示例 |
 | --- | --- | --- | --- |
 | window.studio.initial | studio:initial | 无 | 启动参数指定的工程，无指定时 null |
+| window.studio.document | studio:document | initial 或 open | 工程 project、文件 file、会话 id、版本摘要 revision、是否需另存 compact，取消时 null |
+| window.studio.write | studio:write | 会话 id 或 undefined、Project、是否另存 | 返回更新后的文件信息，取消时 null。文件被外部修改时拒绝覆盖 |
+| window.studio.chooseApp | studio:app | 无，原生目录选择 | directory（用户选择的真实目录）、app、logo、components、placeholder，取消时 null |
+| window.installation.prepare | studio:prepare | download 或 import，导入时传可信 SHA-256 | 工具版本，取消时 null |
+| window.installation.onProgress | studio:progress | 回调接收阶段文本 | 返回取消监听函数 |
+| window.installation.artifact | studio:artifact | folder、verify 或 launch | 仅使用最近成功构建的目录和清单，返回操作结果，清单变化时拒绝启动 |
 | window.studio.open | studio:open | 无 | 展开后的完整工程，取消时 null |
 | window.studio.save | studio:save | Project | true，取消时 false |
 | window.studio.build | studio:build | Project 和 win、mac 或 linux | 输出目录字符串，取消时 null |

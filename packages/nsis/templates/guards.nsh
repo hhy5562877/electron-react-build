@@ -3,6 +3,61 @@
   Quit
 !macroend
 
+; Add a file type as an Open With candidate. Never change the user's default.
+!macro erbClaimClass id ext
+  !define ERB_CLASS "Software\Classes\${id}"
+  System::Call 'advapi32::RegOpenKeyExW(p ${ERB_HIVE}, w "${ERB_CLASS}", i 0, i 0x20119, *p .r1)i.r0'
+  ${If} $0 == 0
+    System::Call 'advapi32::RegCloseKey(p r1)'
+    ReadRegStr $0 SHELL_CONTEXT "${ERB_CLASS}" ERB_Owner
+    ${If} $0 != "${APP_GUID}"
+      SetErrors
+      Goto failed
+    ${EndIf}
+  ${ElseIf} $0 == 2
+    WriteRegStr SHELL_CONTEXT "${ERB_TX}\Claims" "${id}" "1"
+    IfErrors failed
+    WriteRegStr SHELL_CONTEXT "${ERB_CLASS}" ERB_Owner "${APP_GUID}"
+    WriteRegStr SHELL_CONTEXT "${ERB_CLASS}" "" "${APP_PACKAGE_NAME}"
+    WriteRegStr SHELL_CONTEXT "${ERB_CLASS}\shell\open\command" "" '"$appExe" -- "%1"'
+    !if "${ext}" == ""
+      WriteRegStr SHELL_CONTEXT "${ERB_CLASS}" "URL Protocol" ""
+    !else
+      WriteRegStr SHELL_CONTEXT "Software\Classes\${ext}\OpenWithProgids" "${id}" ""
+    !endif
+    IfErrors failed
+  ${Else}
+    SetErrors
+    Goto failed
+  ${EndIf}
+  !undef ERB_CLASS
+!macroend
+
+!macro erbReleaseClass id ext
+  !define ERB_CLASS "Software\Classes\${id}"
+  ReadRegStr $0 SHELL_CONTEXT "${ERB_CLASS}" ERB_Owner
+  ${If} $0 == "${APP_GUID}"
+    ReadRegStr $1 SHELL_CONTEXT "${ERB_CLASS}\shell\open\command" ""
+    ${If} $1 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" -- "%1"'
+    ${OrIf} $1 == ""
+      DeleteRegKey SHELL_CONTEXT "${ERB_CLASS}"
+      !if "${ext}" != ""
+        DeleteRegValue SHELL_CONTEXT "Software\Classes\${ext}\OpenWithProgids" "${id}"
+        DeleteRegKey /ifempty SHELL_CONTEXT "Software\Classes\${ext}\OpenWithProgids"
+        DeleteRegKey /ifempty SHELL_CONTEXT "Software\Classes\${ext}"
+      !endif
+    ${EndIf}
+  ${EndIf}
+  !undef ERB_CLASS
+!macroend
+
+!macro erbUndoClass id ext
+  ReadRegStr $0 SHELL_CONTEXT "${ERB_TX}\Claims" "${id}"
+  ${If} $0 == 1
+    !insertmacro erbReleaseClass "${id}" "${ext}"
+  ${EndIf}
+!macroend
+
 !macro erbAcquire
   System::Call 'kernel32::CreateMutexW(p 0, i 1, w "Global\ERB-${APP_GUID}")p.r0 ?e'
   Pop $1

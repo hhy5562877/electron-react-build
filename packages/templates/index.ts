@@ -208,10 +208,14 @@ export function createProject(name = 'skyline'): Project {
 export function applyTemplate(name: string, previous: Project) {
   const next = createProject(name)
   const old = templates.get(previous.template)?.create()
-  return {
+  return parseProject({
     ...previous,
-    ...next,
-    app: previous.app,
+    template: next.template,
+    templateVersion: next.templateVersion,
+    pages: next.pages,
+    flow: next.flow,
+    width: next.width,
+    height: next.height,
     brand: {
       ...previous.brand,
       primaryColor:
@@ -219,9 +223,6 @@ export function applyTemplate(name: string, previous: Project) {
           ? next.brand.primaryColor
           : previous.brand.primaryColor,
     },
-    features: previous.features,
     variables: { ...next.variables, ...previous.variables },
-    targets: previous.targets,
-    library: previous.library,
-  }
+  })
 }

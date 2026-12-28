@@ -1,5 +1,6 @@
 Var appExe
 Var erbAutoLaunch
+Var erbDesktop
 Var packageArch
 Var keepShortcuts
 
@@ -24,6 +25,25 @@ Function erbPrepare
   StrCpy $erbBackup "$INSTDIR.erb-old"
   !insertmacro erbCheckProcess
   Call erbRecover
+  !ifdef ERB_WEBVIEW_RUNTIME
+    ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" pv
+    !ifndef INSTALL_MODE_PER_ALL_USERS
+      ${If} $0 == ""
+      ${OrIf} $0 == "0.0.0.0"
+        ReadRegStr $0 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" pv
+      ${EndIf}
+    !endif
+    ${If} $0 == ""
+    ${OrIf} $0 == "0.0.0.0"
+      !insertmacro erbFail 1150
+    ${EndIf}
+  !endif
+  !ifdef ERB_VC_RUNTIME
+    ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" Installed
+    ${If} $0 != 1
+      !insertmacro erbFail 1150
+    ${EndIf}
+  !endif
   ${If} ${FileExists} "$erbStage\*.*"
   ${OrIf} ${FileExists} "$erbBackup\*.*"
     !insertmacro erbFail 183
@@ -39,6 +59,17 @@ Function erbPrepare
       !insertmacro erbFail 5
     ${EndIf}
     StrCpy $erbUpgrade 1
+    ReadRegStr $0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" ERB_Associations
+    !ifdef ERB_ASSOCIATIONS
+      ${If} $0 != ""
+      ${AndIf} $0 != "${ERB_ASSOCIATIONS}"
+        !insertmacro erbFail 87
+      ${EndIf}
+    !else
+      ${If} $0 != ""
+        !insertmacro erbFail 87
+      ${EndIf}
+    !endif
     !ifndef ERB_ALLOW_DOWNGRADE
       ReadRegStr $0 SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayVersion
       ${VersionCompare} "$0" "${VERSION}" $1
@@ -58,12 +89,44 @@ Function erbPrepare
     StrCpy $erbAutoLaunch "${ERB_AUTO_LAUNCH}"
   ${EndIf}
   ${StdUtils.GetParameter} $erbAutoLaunch "erb-autolaunch" "$erbAutoLaunch"
+  !ifdef ERB_NO_AUTO_LAUNCH
+    StrCpy $erbAutoLaunch 0
+  !endif
   ${If} $erbAutoLaunch != "0"
   ${AndIf} $erbAutoLaunch != "1"
     !insertmacro erbFail 87
   ${EndIf}
   !ifmacrodef customInit
     !insertmacro customInit
+  !endif
+  !ifdef DO_NOT_CREATE_DESKTOP_SHORTCUT
+    StrCpy $erbDesktop 0
+  !else
+    ReadRegStr $erbDesktop SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" ERB_DesktopShortcut
+    ${If} $erbDesktop == ""
+      StrCpy $erbDesktop "${ERB_DESKTOP}"
+      ${If} $erbUpgrade == 1
+        !insertmacro setLinkVars
+        ${IfNot} ${FileExists} "$oldDesktopLink"
+          StrCpy $erbDesktop 0
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    ${StdUtils.GetParameter} $erbDesktop "erb-desktop" "$erbDesktop"
+    ${If} ${isNoDesktopShortcut}
+      StrCpy $erbDesktop 0
+    ${EndIf}
+    ${If} $erbDesktop != "0"
+    ${AndIf} $erbDesktop != "1"
+      !insertmacro erbFail 87
+    ${EndIf}
+  !endif
+  !ifmacrodef erbPreflight
+    ClearErrors
+    !insertmacro erbPreflight
+    ${If} ${Errors}
+      !insertmacro erbFail 1150
+    ${EndIf}
   !endif
 FunctionEnd
 
@@ -117,6 +180,7 @@ Function erbRegister
     !insertmacro erbRecordChoices
   !endif
   WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" ERB_AutoLaunch "$erbAutoLaunch"
+  WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" ERB_DesktopShortcut "$erbDesktop"
   WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" ERB_Version "${VERSION}"
   IfErrors done
   ${If} $erbAutoLaunch == "1"
@@ -132,8 +196,22 @@ Section "install" ERB_SECTION
   Call erbPrepare
   Call erbBegin
   ClearErrors
+  !ifmacrodef erbBeforeDeploy
+    !insertmacro erbBeforeDeploy
+    IfErrors failed
+  !endif
   Call erbExtract
   IfErrors failed
+  !ifmacrodef erbAfterDeploy
+    !insertmacro erbAfterDeploy
+    IfErrors failed
+  !endif
+  !ifmacrodef erbMigrate
+    ${If} $erbUpgrade == 1
+      !insertmacro erbMigrate
+      IfErrors failed
+    ${EndIf}
+  !endif
   WriteRegStr SHELL_CONTEXT "${ERB_TX}" Phase "switching"
   IfErrors failed
   ${If} $erbUpgrade == 1
@@ -146,11 +224,27 @@ Section "install" ERB_SECTION
   IfErrors failed
   Call erbRegister
   IfErrors failed
+  !ifdef ERB_ASSOCIATIONS
+    !insertmacro erbAssociations erbClaimClass
+    WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" ERB_Associations "${ERB_ASSOCIATIONS}"
+    IfErrors failed
+  !endif
+  !ifmacrodef erbAfterRegister
+    !insertmacro erbAfterRegister
+    IfErrors failed
+  !endif
   WriteRegStr SHELL_CONTEXT "${ERB_TX}" Phase "committed"
   IfErrors failed
   StrCpy $keepShortcuts "false"
   !insertmacro addStartMenuLink $keepShortcuts
-  !insertmacro addDesktopLink $keepShortcuts
+  ${If} $erbDesktop == 1
+    !insertmacro addDesktopLink $keepShortcuts
+  ${ElseIf} $erbUpgrade == 1
+    ReadRegStr $0 SHELL_CONTEXT "${ERB_TX}\Install" ERB_DesktopShortcut
+    ${If} $0 == 1
+      Delete "$oldDesktopLink"
+    ${EndIf}
+  ${EndIf}
   !ifmacrodef registerFileAssociations
     !insertmacro registerFileAssociations
   !endif

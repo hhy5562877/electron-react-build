@@ -16,6 +16,10 @@ test('可选组件不允许任意命令、路径、可执行文件或过量清�
     { id: 'aux' },
     { id: 'hwnd' },
     { id: 'autolaunch' },
+    { id: 'version' },
+    { id: 'desktopshortcut' },
+    { id: 'desktop' },
+    { id: 'associations' },
     { label: 'a\nb' },
     { command: 'run' },
   ]) {

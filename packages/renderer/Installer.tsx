@@ -1,5 +1,7 @@
 import { useRef, useState, useEffect } from 'react'
 import { type Project, type Layer } from '../schema/index.ts'
+import { translate } from '../schema/locale.ts'
+import { capabilities, maintenanceAction, installationErrors } from './lifecycle.ts'
 import type { FlowBranch } from '../workflow/model.ts'
 import { executeWorkflow, type WorkflowHost } from '../workflow/runtime.ts'
 import { LayerView, position, type Session } from '../components/index.tsx'
@@ -10,7 +12,20 @@ import '../components/skin.css'
 export type Runtime = 'windows' | 'preview' | 'onboarding'
 import { connect, stages, type Webview } from './bridge.ts'
 export type Scenario =
-  'ok' | 'disk' | 'error' | 'denied' | 'upgrade' | 'uninstall' | 'rollback' | 'download' | 'recovery'
+  | 'ok'
+  | 'disk'
+  | 'error'
+  | 'denied'
+  | 'upgrade'
+  | 'uninstall'
+  | 'rollback'
+  | 'download'
+  | 'recovery'
+  | 'reinstall'
+  | 'downgrade'
+  | 'busy'
+  | 'network'
+  | 'launch-failed'
 const env = window as Window & {
   chrome?: { webview?: Webview }
   erbOnboarding?: { done: () => void; dismiss: () => void; minimize: () => void }
@@ -28,6 +43,24 @@ export function Installer({
   onDone?: () => void
 }) {
   const web = mode === 'windows' ? env.chrome?.webview : undefined
+  const available = capabilities(p)
+  const t = (text: string) => translate(p, text)
+  const [maintenance, setMaintenance] = useState('')
+  const [launchFailed, failLaunch] = useState(false)
+  const [diagnosis, showDiagnosis] = useState('')
+  const diagnostics = useRef<string[]>([])
+  const record = (event: string) => {
+    diagnostics.current = [...diagnostics.current.slice(-24), new Date().toISOString() + ' ' + event]
+  }
+  const copyDiagnostics = async () => {
+    const lines = diagnostics.current.join('\n')
+    try {
+      await navigator.clipboard.writeText(lines)
+      notify(t('诊断信息已复制'))
+    } catch {
+      showDiagnosis(lines)
+    }
+  }
   const [page, setPage] = useState('welcome'),
     [terms, showTerms] = useState(false),
     [note, notify] = useState(''),
@@ -47,8 +80,8 @@ export function Installer({
   const [values, set] = useState<Record<string, boolean>>({
     purgeData: false,
     agreed: !p.features.license,
-    desktopShortcut: p.features.desktopShortcut,
-    autoLaunch: p.features.autoLaunch,
+    desktopShortcut: available.desktop && p.features.desktopShortcut,
+    autoLaunch: available.autoLaunch && p.features.autoLaunch,
   })
   const latest = useRef(values)
   latest.current = values
@@ -73,24 +106,33 @@ export function Installer({
   useEffect(() => {
     const controller = new AbortController(),
       signal = controller.signal
-    let failed = false
+    let failed = false,
+      initialized = false
     const bridge = connect(
       web,
       (data) => {
         modules.current = data.components
         setPath(data.path)
         space(data.freeMB)
-        if (!data.operation && data.phase === 'ready') {
+        record(data.phase + ' stage=' + Number(data.stage || 0) + ' code=' + Number(data.code || 0))
+        if (!initialized && !data.operation && data.phase === 'ready') {
+          initialized = true
           setVersion(data.installedVersion || '')
-          if (/^[10]$/.test(data.autoLaunch)) toggle('autoLaunch', data.autoLaunch === '1')
+          if (available.autoLaunch && /^[10]$/.test(data.autoLaunch))
+            toggle('autoLaunch', data.autoLaunch === '1')
+          if (available.desktop && /^[10]$/.test(data.desktopShortcut ?? ''))
+            toggle('desktopShortcut', data.desktopShortcut === '1')
         }
+        if (data.phase === 'launch-error') failLaunch(true)
         if (data.phase === 'error') {
-          const message = data.error + (data.code ? ' (' + data.code + ')' : '')
+          const message =
+            t(installationErrors[data.code] || data.error || '安装未完成，请重试') +
+            (data.code ? ' (' + data.code + ')' : '')
           report(message)
-          if (!data.operation) notify(message)
+          if (!data.operation || data.code === '161') notify(message)
         }
         if (data.phase === 'installing' || data.phase === 'checking') {
-          const label = stages[data.stage] || '正在安装应用'
+          const label = t(stages[data.stage] || '正在安装应用')
           report(label + '…')
           log((lines) => (lines.at(-1) === label ? lines : [...lines.slice(-19), label]))
         }
@@ -100,16 +142,16 @@ export function Installer({
     )
     const install = async (pageId?: string) => {
       setPage(pageId ?? 'progress')
-      report('正在安装应用…')
+      report(t('正在安装应用') + '…')
       advance(-1)
       if (mode === 'windows') {
         if (!web) throw Error('安装宿主不可用')
         const selected = modules.current
           ?.filter((c) => latest.current['component.' + c.id] ?? c.selected)
           .map((c) => c.id)
-        const command = latest.current.desktopShortcut ? 'install' : 'install-no-desktop'
+        const command = available.desktop && latest.current.desktopShortcut ? 'install' : 'install-no-desktop'
         return bridge.request(
-          Number(latest.current.autoLaunch) +
+          Number(available.autoLaunch && latest.current.autoLaunch) +
             '|' +
             command +
             (modules.current?.length ? ':' + selected?.join(',') : ''),
@@ -120,19 +162,19 @@ export function Installer({
         advance(i)
         if (i % 25 === 0) {
           const label = ['检查安装环境', '备份当前版本', '解压应用文件', '写入系统配置', '完成'][i / 25]
-          report(label)
-          log((lines) => [...lines.slice(-19), label])
+          report(t(label))
+          log((lines) => [...lines.slice(-19), t(label)])
         }
         await wait(80)
       }
       if (!failed && scenario === 'rollback') {
         failed = true
-        report('升级失败，已恢复原版本')
+        report(t('升级失败，已恢复原版本'))
         return false
       }
       if (!failed && (scenario === 'error' || scenario === 'denied')) {
         failed = true
-        report(scenario === 'denied' ? '系统拒绝了安装权限' : '模拟安装失败，请重试')
+        report(t(scenario === 'denied' ? '系统拒绝了安装权限' : '模拟安装失败，请重试'))
         return false
       }
       return true
@@ -149,9 +191,9 @@ export function Installer({
       condition: (key) => latest.current[key] === true,
       perform: async (n) => {
         if (n.kind === 'check') {
-          if (scenario === 'disk' && !failed) {
+          if ((scenario === 'disk' || scenario === 'busy') && !failed) {
             failed = true
-            report('磁盘可用空间不足')
+            report(t(scenario === 'busy' ? '请关闭应用后重试' : '磁盘可用空间不足'))
             return false
           }
           return web ? bridge.request('check') : true
@@ -173,7 +215,7 @@ export function Installer({
       const has = (key: string) => p.pages.some((a) => a.id === key)
       if (initial?.uninstall || scenario === 'uninstall') {
         if (!has('uninstall')) {
-          ask('确认卸载 ' + p.app.name + '？')
+          ask(t('确认卸载') + ' ' + p.app.name + '?')
           if (
             !(await new Promise<boolean>((resolve) => {
               reply.current = resolve
@@ -186,30 +228,57 @@ export function Installer({
           return
         }
         setPage(has('uninstalling') ? 'uninstalling' : 'progress')
-        report('正在卸载应用…')
+        report(t('正在卸载应用…'))
         await wait(1200)
         signal.throwIfAborted()
         if (has('uninstalled')) await host.page('uninstalled')
         return close()
       }
-      if (scenario === 'download' && has('download')) {
-        setPage('download')
-        report('正在下载应用…')
+      if (scenario === 'download' || scenario === 'network') {
+        setPage(has('download') ? 'download' : 'progress')
+        report(t('正在下载应用…'))
         for (let i = 0; i <= 100; i += 5) {
           signal.throwIfAborted()
+          if (i === 25 && scenario === 'network') {
+            report(t('网络中断，请检查连接后重试'))
+            if (has('error')) {
+              if ((await host.page('error')) !== 'next') return close()
+            } else {
+              ask(t('网络中断，请检查连接后重试'))
+              if (
+                !(await new Promise<boolean>((resolve) => {
+                  reply.current = resolve
+                }))
+              )
+                return close()
+            }
+            setPage(has('download') ? 'download' : 'progress')
+            report(t('正在下载应用…'))
+          }
           advance(i)
           await wait(150)
         }
       }
-      const upgrade = !!initial?.installedVersion || scenario === 'upgrade' || scenario === 'rollback'
-      const recovery = (!!initial?.recovering || scenario === 'recovery') && has('recovery')
-      if (recovery) report('检测到上次安装中断。继续后将恢复安装状态并重试。')
-      if (upgrade && !initial?.installedVersion) setVersion('0.9.0')
+      const version =
+        initial?.installedVersion ||
+        (scenario === 'reinstall'
+          ? p.app.version
+          : scenario === 'downgrade'
+            ? '65535.65535.65535'
+            : scenario === 'upgrade' || scenario === 'rollback'
+              ? '0.0.0'
+              : '')
+      const recovery = !!initial?.recovering || scenario === 'recovery'
+      const action = maintenanceAction(p.app.version, version, !!p.installation?.allowDowngrade, recovery)
+      setMaintenance(action)
+      setVersion(version)
+      if (recovery) report(t('检测到上次安装中断。继续后将恢复安装状态并重试。'))
+      const maintenancePage = recovery ? 'recovery' : 'upgrade'
       const workflowHost: WorkflowHost = {
         ...host,
         page: async (id) => {
-          if (id === 'welcome' && (recovery || (upgrade && has('upgrade')))) {
-            const result = await host.page(recovery ? 'recovery' : 'upgrade')
+          if (id === 'welcome' && action && has(maintenancePage)) {
+            const result = await host.page(maintenancePage)
             if (result !== 'next') {
               close()
               controller.abort()
@@ -248,7 +317,7 @@ export function Installer({
       toggle('agreed', true)
       return
     }
-    if (action === 'browse' && (p.installation?.scope === 'machine' || !p.features.customDirectory)) return
+    if (action === 'browse' && !available.directory) return
     if (action === 'browse' && !web) {
       setPath('D:\\Apps\\' + p.app.name)
       return
@@ -259,18 +328,19 @@ export function Installer({
     }
     if (action === 'launch') {
       if (web) web.postMessage('launch')
+      else if (scenario === 'launch-failed' && !launchFailed) failLaunch(true)
       else close()
       return
     }
     if (action !== 'next' && action !== 'alternate') return
+    if (maintenance === '已安装更高版本') return close()
     if (
-      action === 'next' &&
       page === 'welcome' &&
       p.features.license &&
       !latest.current.agreed &&
       current?.layers.some((l) => l.type === 'agreement' && !l.hidden)
     ) {
-      notify('请先阅读并同意用户协议')
+      notify(t('请先阅读并同意用户协议'))
       return
     }
     if (mode === 'onboarding') {
@@ -279,16 +349,6 @@ export function Installer({
     }
     const cb = respond.current
     if (!cb) return
-    if (
-      page === 'welcome' &&
-      action === 'alternate' &&
-      p.features.license &&
-      !latest.current.agreed &&
-      current?.layers.some((l) => l.type === 'agreement' && !l.hidden)
-    ) {
-      notify('请先阅读并同意用户协议')
-      return
-    }
     respond.current = undefined
     notify('')
     const animated = current?.layers.some((l) => l.exit !== 'none')
@@ -315,8 +375,8 @@ export function Installer({
     installedVersion,
     fields,
     setValue: (key, value) => setFields((prev) => ({ ...prev, [key]: value.slice(0, 256) })),
-    speed: scenario === 'download' ? '8.0 MB/s' : undefined,
-    eta: scenario === 'download' ? Math.ceil((100 - progress) * 0.03) + ' 秒' : undefined,
+    speed: page === 'download' ? '8.0 MB/s' : undefined,
+    eta: page === 'download' ? Math.ceil((100 - progress) * 0.03) + ' s' : undefined,
   }
   const message = dialog || note
   function dismiss(ok: boolean) {
@@ -338,18 +398,42 @@ export function Installer({
       }}
     >
       {finished ? (
-        <div style={{ padding: 32 }}>预览已结束</div>
+        <div style={{ padding: 32 }}>{t('预览已结束')}</div>
       ) : (
         current?.layers
           .filter((l) => !l.hidden)
           .map((l) => {
-            if (
-              page === 'welcome' &&
-              l.id === 'link' &&
-              (!p.features.customDirectory || mode === 'onboarding')
-            )
-              return null
-            const layer = mode === 'onboarding' && l.id === 'primary' ? { ...l, text: '开始使用' } : l
+            if (l.type === 'autoLaunch' && !available.autoLaunch) return null
+            if (l.type === 'desktopShortcut' && !available.desktop) return null
+            const intro = current.id === 'welcome'
+            const blocked = maintenance === '已安装更高版本'
+            let label = ''
+            if (intro && l.id === 'link') {
+              if (
+                mode === 'onboarding' ||
+                blocked ||
+                (!available.directory &&
+                  !available.desktop &&
+                  !available.autoLaunch &&
+                  !modules.current?.length)
+              )
+                return null
+              if (!available.directory) label = '安装选项'
+            }
+            if (mode === 'onboarding' && l.id === 'primary') label = '开始使用'
+            if (maintenance && (intro || current.id === 'upgrade' || current.id === 'recovery')) {
+              if (l.id === 'primary') label = blocked ? '关闭' : maintenance
+              if (current.id === 'upgrade' && l.id === 'title' && maintenance !== '立即升级')
+                label = maintenance
+              if (blocked && intro && l.id === 'primary') label = maintenance
+              if (blocked && current.id === 'upgrade' && l.id === 'link') return null
+            }
+            if (current.id === 'success' && launchFailed) {
+              if (l.id === 'description') label = '已安装，启动应用失败'
+              if (l.action === 'launch') label = '重新启动'
+              if (l.id === 'link' && web) label = '打开安装目录'
+            }
+            const layer = label ? { ...l, text: t(label), name: t(label) } : l
             return (
               <div
                 key={current.id + '-' + l.id}
@@ -359,12 +443,36 @@ export function Installer({
                     leaving && l.exit !== 'none' ? 'erb-' + l.exit + ' .21s ease-in reverse' : undefined,
                 }}
               >
-                <LayerView project={p} layer={layer} session={session} />
+                <LayerView
+                  project={p}
+                  layer={layer}
+                  session={
+                    label === '打开安装目录'
+                      ? { ...session, onAction: () => web?.postMessage('open-directory') }
+                      : session
+                  }
+                />
               </div>
             )
           })
       )}
-      {message && (
+      {current?.id === 'error' && web && (
+        <button
+          style={{
+            position: 'absolute',
+            bottom: 12,
+            right: 16,
+            padding: 6,
+            border: 0,
+            background: 'transparent',
+            color: current.layers.find((l) => l.type === 'status')?.color,
+          }}
+          onClick={copyDiagnostics}
+        >
+          {t('复制诊断信息')}
+        </button>
+      )}
+      {(message || diagnosis) && (
         <div
           style={{
             position: 'absolute',
@@ -377,9 +485,27 @@ export function Installer({
           <div
             style={{ padding: 24, maxWidth: '70%', background: 'white', borderRadius: 8, color: '#14212f' }}
           >
-            <p>{message}</p>
-            {dialog && <button onClick={() => dismiss(false)}>取消</button>}{' '}
-            <button onClick={() => dismiss(true)}>确定</button>
+            {diagnosis ? (
+              <textarea
+                readOnly
+                autoFocus
+                onFocus={(e) => e.target.select()}
+                rows={8}
+                cols={45}
+                value={diagnosis}
+              />
+            ) : (
+              <p>{message}</p>
+            )}
+            {dialog && <button onClick={() => dismiss(false)}>{t('取消')}</button>}{' '}
+            <button
+              onClick={() => {
+                showDiagnosis('')
+                dismiss(true)
+              }}
+            >
+              {t('确定')}
+            </button>
           </div>
         </div>
       )}
