@@ -2,7 +2,8 @@
 const { writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 
-/** @param {{ appOutDir: string }} context */
+/** @param {{ appOutDir: string, packager: { getResourcesDir: (dir: string) => string } }} context */
 module.exports = async function afterPack(context) {
-  await writeFile(join(context.appOutDir, 'resources', 'business-hook.txt'), 'afterPack')
+  const resources = context.packager.getResourcesDir(context.appOutDir)
+  await writeFile(join(resources, 'business-hook.txt'), 'afterPack')
 }

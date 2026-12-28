@@ -96,6 +96,21 @@ jobs:
           node -e "const fs=require('node:fs');const [hash,name]=fs.readFileSync('SHA256SUMS','utf8').trim().split(/\s+/);require('node:assert/strict').equal(hash,require('node:crypto').createHash('sha256').update(fs.readFileSync(name)).digest('hex'))"
       - name: Test CLI installation in a separate project
         run: pnpm test:cli
+      - name: 为临时测试目录的 Electron 启用用户命名空间沙箱
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" == 1 ]]; then
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile erb-ci-tools /home/runner/work/*/*/node_modules/**/electron/dist/electron flags=(unconfined) {
+            userns,
+          }
+          profile erb-ci-app /tmp/erb-distribution-*/**/erb-{studio,video-demo} flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
       - name: 制作工具包并验证空缓存离线导入
         if: runner.os != 'Linux'
         run: node scripts/tools-smoke.mjs
